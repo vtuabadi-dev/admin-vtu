@@ -101,7 +101,7 @@ describe("GSAPProvider and GSAPLink", () => {
     );
 
     const link = screen.getByRole("link", { name: /Dashboard/i });
-    const event = fireEvent.click(link, { ctrlKey: true });
+    fireEvent.click(link, { ctrlKey: true });
 
     // When ctrlKey is pressed, it does not call router.push
     expect(mockPush).not.toHaveBeenCalled();
