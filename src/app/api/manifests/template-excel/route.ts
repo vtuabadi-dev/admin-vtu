@@ -38,6 +38,20 @@ function isPromoPackage(p: any): boolean {
   return false;
 }
 
+function isSpekPackage(p: any): boolean {
+  if (!p) return false;
+  if (p.splitReason === "spek" || p.splitReason === "spesifikasi") return true;
+  if (p.splitReason === "starting_point" || p.splitReason === "starting") return false;
+  if (p.spekLabel && String(p.spekLabel).trim() !== "") return true;
+  return false;
+}
+
+function isSameFlightPackage(p: any): boolean {
+  if (!p) return false;
+  if (isStartingPointPackage(p)) return false;
+  return isPromoPackage(p) || isSpekPackage(p);
+}
+
 function isStartingPointPackage(p: any): boolean {
   if (!p) return false;
   if (p.splitReason === "starting_point" || p.splitReason === "starting") return true;
@@ -53,6 +67,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const paketId = searchParams.get("paketId") || searchParams.get("id") || "";
+    const isTemplateReq = searchParams.get("template") === "true";
 
     const ExcelJS = (await import("exceljs")).default || (await import("exceljs"));
     const workbook = new ExcelJS.Workbook();
@@ -278,13 +293,14 @@ export async function GET(request: Request) {
         const dateStr = currentPkg.tanggalBerangkat
           ? new Date(currentPkg.tanggalBerangkat).toISOString().slice(0, 10)
           : "export";
-        downloadFilename = `Manifest_${cleanCode}_${dateStr}.xlsx`;
+        const prefix = isTemplateReq ? "Template_Manifest" : "Manifest";
+        downloadFilename = `${prefix}_${cleanCode}_${dateStr}.xlsx`;
 
         const isCurrentStartingPoint = isStartingPointPackage(currentPkg);
-        const isCurrentPromo = isPromoPackage(currentPkg);
+        const isCurrentSameFlight = isSameFlightPackage(currentPkg);
 
         let parentPkgId = currentPkg.id;
-        if (!isCurrentStartingPoint && currentPkg.parentKeberangkatanId && isCurrentPromo) {
+        if (!isCurrentStartingPoint && currentPkg.parentKeberangkatanId && isCurrentSameFlight) {
           parentPkgId = currentPkg.parentKeberangkatanId;
         }
 

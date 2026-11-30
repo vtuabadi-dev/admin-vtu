@@ -3423,17 +3423,29 @@ function ManifestPageContent() {
                 size="sm"
                 className="bg-emerald-600 hover:bg-emerald-700 text-white border-none shrink-0 cursor-pointer shadow-xs font-semibold text-xs"
                 disabled={exportingManifest}
-                onClick={handleExportManifestExcel}
+                onClick={async () => {
+                  if (!activePackage) return;
+                  setExportingManifest(true);
+                  try {
+                    const cleanKode = (activePackage.kode || "PAKET").replace(/[^a-zA-Z0-9_-]/g, "_");
+                    const filename = `Template_Manifest_${cleanKode}.xlsx`;
+                    await downloadFileFromUrl(`/api/manifests/template-excel?paketId=${activePackage.id}&template=true`, filename);
+                  } catch (err: any) {
+                    alert("Gagal mengunduh template manifest: " + (err?.message || "Kesalahan jaringan"));
+                  } finally {
+                    setExportingManifest(false);
+                  }
+                }}
               >
                 {exportingManifest ? (
                   <>
                     <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                    Mengekspor...
+                    Mengunduh Template...
                   </>
                 ) : (
                   <>
-                    <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
-                    Download Data Manifest Paket Ini ({activePackageJamaah.length} Pax)
+                    <Download className="mr-1.5 h-3.5 w-3.5" />
+                    Unduh Template Manifest Paket Ini ({activePackageJamaah.length} Pax)
                   </>
                 )}
               </Button>
@@ -3460,8 +3472,8 @@ function ManifestPageContent() {
                   </>
                 ) : (
                   <>
-                    <Download className="mr-1.5 h-3.5 w-3.5 text-amber-600" />
-                    Unduh Template Polos (Kosong)
+                    <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5 text-amber-600" />
+                    Unduh Template Polos (Kosong / Tanpa Jamaah)
                   </>
                 )}
               </Button>
