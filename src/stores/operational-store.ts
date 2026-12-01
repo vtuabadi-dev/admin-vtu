@@ -157,13 +157,18 @@ interface OperationalStore {
   updateJamaahHotelsInStore: (params: JamaahHotelPatchParams) => void;
   syncGroupSummaryInStore: (summary: GroupPaymentSummary) => void;
   loadAllData: () => Promise<void>;
+  loadAnalyticsFor: (ids: string[], signal?: AbortSignal) => Promise<void>;
 }
+
+const ANALYTICS_TTL_MS = 60_000;
+const analyticsLoadedAt = new Map<string, number>();
 
 // Splash screen and page effects share one request, including React Strict Mode mounts.
 let pendingLoad: Promise<void> | null = null;
-let latestLoadVersion = 0;
+let latestAnalyticsVersion = 0;
+let activeAnalyticsController: AbortController | null = null;
 
-export const useOperationalStore = create<OperationalStore>((set) => ({
+export const useOperationalStore = create<OperationalStore>((set, get) => ({
   stats: null,
   alerts: [],
   keberangkatanList: [],
@@ -244,7 +249,6 @@ export const useOperationalStore = create<OperationalStore>((set) => ({
 
   loadAllData: async () => {
     if (pendingLoad) return pendingLoad;
-    const loadVersion = ++latestLoadVersion;
     pendingLoad = (async () => {
       try {
         const [
@@ -279,8 +283,6 @@ export const useOperationalStore = create<OperationalStore>((set) => ({
         let invoices: any[] = [];
         let jamaahList: Jamaah[] = Array.isArray(jamaahRes) ? jamaahRes : [];
         let groupList: RegistrationGroup[] = Array.isArray(groupRes) ? groupRes : [];
-        const scores: Record<string, PackageReadinessScore> = {};
-        const intelMap: Record<string, any> = {};
 
         if ((statsRes as any).ok) {
           const j = await (statsRes as Response).json();
@@ -321,52 +323,117 @@ export const useOperationalStore = create<OperationalStore>((set) => ({
           invoices,
           isLoaded: true,
           loadError: null,
-          isAnalyticsLoading: keberangkatanList.length > 0,
           staleFlags: { groups: false, jamaah: false },
-        });
-
-        // Publish the core snapshot before optional per-package analytics complete.
-        // Bound concurrency so analytics do not saturate the database connection pool.
-        const loadAnalytics = async () => {
-          for (let offset = 0; offset < keberangkatanList.length; offset += 4) {
-            if (loadVersion !== latestLoadVersion) return;
-            await Promise.all(keberangkatanList.slice(offset, offset + 4).map(async (pkg) => {
-              try {
-                const [scoreRes, intelRes] = await Promise.all([
-                  fetch(`/api/keberangkatan/${pkg.id}/readiness-score`),
-                  fetch(`/api/keberangkatan/${pkg.id}/intelligence`),
-                ]);
-                if (scoreRes.ok) {
-                  const result = await scoreRes.json();
-                  if (result.data) scores[pkg.id] = result.data;
-                }
-                if (intelRes.ok) {
-                  const result = await intelRes.json();
-                  if (result.data) intelMap[pkg.id] = result.data;
-                }
-              } catch (error) {
-                console.warn(`[useOperationalStore] Failed to load data for package ${pkg.id}:`, error);
-              }
-            }));
-          }
-          if (loadVersion === latestLoadVersion) {
-            set({ scores, intelMap, isAnalyticsLoading: false });
-          }
-        };
-        // Refreshes after an edit must not be held behind an older analytics job.
-        void loadAnalytics().catch((error) => {
-          console.warn("[useOperationalStore] Failed to load analytics:", error);
-          if (loadVersion === latestLoadVersion) set({ isAnalyticsLoading: false });
         });
       } catch (error) {
         console.error("[useOperationalStore] Failed to pre-fetch global data:", error);
-        set({ loadError: error instanceof Error ? error.message : "Gagal memuat data operasional.", isAnalyticsLoading: false });
+        set({ loadError: error instanceof Error ? error.message : "Gagal memuat data operasional." });
       }
     })();
     try {
       await pendingLoad;
     } finally {
       pendingLoad = null;
+    }
+  },
+
+  loadAnalyticsFor: async (ids: string[], signal?: AbortSignal) => {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    const now = Date.now();
+    const state = get();
+    const targetIds = uniqueIds.filter((id) => {
+      const loadedAt = analyticsLoadedAt.get(id);
+      const hasCachedData =
+        state.scores[id] !== undefined || state.intelMap[id] !== undefined;
+      return !(loadedAt !== undefined && hasCachedData && now - loadedAt < ANALYTICS_TTL_MS);
+    });
+
+    if (targetIds.length === 0 || signal?.aborted) {
+      return;
+    }
+
+    const analyticsVersion = ++latestAnalyticsVersion;
+    if (activeAnalyticsController) {
+      activeAnalyticsController.abort();
+    }
+    const controller = new AbortController();
+    activeAnalyticsController = controller;
+
+    const onExternalAbort = () => {
+      controller.abort();
+    };
+    if (signal) {
+      if (signal.aborted) {
+        controller.abort();
+        if (activeAnalyticsController === controller) {
+          activeAnalyticsController = null;
+        }
+        return;
+      }
+      signal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+
+    set({ isAnalyticsLoading: true });
+    const fetchedScores: Record<string, PackageReadinessScore> = {};
+    const fetchedIntel: Record<string, any> = {};
+
+    try {
+      // Bound concurrency so analytics do not saturate the database connection pool.
+      for (let offset = 0; offset < targetIds.length; offset += 4) {
+        if (analyticsVersion !== latestAnalyticsVersion || controller.signal.aborted) {
+          return;
+        }
+        await Promise.all(
+          targetIds.slice(offset, offset + 4).map(async (pkgId) => {
+            if (analyticsVersion !== latestAnalyticsVersion || controller.signal.aborted) {
+              return;
+            }
+            try {
+              const [scoreRes, intelRes] = await Promise.all([
+                fetch(`/api/keberangkatan/${pkgId}/readiness-score`, { signal: controller.signal }),
+                fetch(`/api/keberangkatan/${pkgId}/intelligence`, { signal: controller.signal }),
+              ]);
+              if (analyticsVersion !== latestAnalyticsVersion || controller.signal.aborted) {
+                return;
+              }
+              if (scoreRes.ok) {
+                const result = await scoreRes.json();
+                if (result.data) fetchedScores[pkgId] = result.data;
+              }
+              if (intelRes.ok) {
+                const result = await intelRes.json();
+                if (result.data) fetchedIntel[pkgId] = result.data;
+              }
+              if (scoreRes.ok && intelRes.ok) {
+                analyticsLoadedAt.set(pkgId, Date.now());
+              }
+            } catch (error) {
+              if ((error as Error)?.name === "AbortError" || controller.signal.aborted) {
+                return;
+              }
+              console.warn(`[useOperationalStore] Failed to load data for package ${pkgId}:`, error);
+            }
+          })
+        );
+      }
+
+      if (analyticsVersion === latestAnalyticsVersion && !controller.signal.aborted) {
+        set((prev) => ({
+          scores: { ...prev.scores, ...fetchedScores },
+          intelMap: { ...prev.intelMap, ...fetchedIntel },
+          isAnalyticsLoading: false,
+        }));
+      }
+    } finally {
+      if (signal) {
+        signal.removeEventListener("abort", onExternalAbort);
+      }
+      if (activeAnalyticsController === controller) {
+        activeAnalyticsController = null;
+      }
+      if (analyticsVersion === latestAnalyticsVersion && get().isAnalyticsLoading) {
+        set({ isAnalyticsLoading: false });
+      }
     }
   },
 }));

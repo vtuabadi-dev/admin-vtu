@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/components/ui/Card";
 import { StatCard } from "@/shared/components/ui/StatCard";
 import { StatusBadge } from "@/shared/components/ui/Badge";
@@ -144,6 +144,27 @@ export default function AdminDashboardPage() {
   const filteredKbrList = isFiltered
     ? (selectedKbr ? [selectedKbr] : [])
     : kbrList;
+
+  const visiblePackageIdsKey = useMemo(() => {
+    const list = isFiltered ? (selectedKbr ? [selectedKbr] : []) : kbrList;
+    const ids = list.map((k) => k.id).filter(Boolean);
+    if (isFiltered && selectedPackageId && !ids.includes(selectedPackageId)) {
+      ids.push(selectedPackageId);
+    }
+    return ids.join("|");
+  }, [isFiltered, selectedKbr, kbrList, selectedPackageId]);
+
+  useEffect(() => {
+    if (!storeIsLoaded || !visiblePackageIdsKey) return;
+    const ids = visiblePackageIdsKey.split("|").filter(Boolean);
+    if (ids.length === 0) return;
+
+    const controller = new AbortController();
+    void useOperationalStore.getState().loadAnalyticsFor(ids, controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [storeIsLoaded, visiblePackageIdsKey]);
 
   // Contextual stats
   const displayStats = isFiltered && packageIntel
