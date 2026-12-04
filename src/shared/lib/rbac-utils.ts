@@ -1,4 +1,5 @@
 import type { OperationalRole, EnterpriseRole, SystemPermission, PermissionCheck, PermissionAction, PermissionModule } from "@/shared/types";
+import { getMenuAccessLevel, getMenuChildAccessLevel } from "@/shared/lib/menu-access";
 
 // ── Enterprise Role Mapping ──────────────────────────────────
 
@@ -65,48 +66,23 @@ export function hasPermission(role: OperationalRole | undefined | null, permissi
 
 // ── Sidebar / UI Visibility Rules ────────────────────────────
 
-export function isSidebarItemVisible(role: OperationalRole | undefined | null, sectionTitle: string, itemLabel: string): boolean {
-  const key = `${sectionTitle}-${itemLabel}`;
-  const enterprise = mapToEnterpriseRole(role);
+export function isSidebarItemVisible(
+  role: OperationalRole | undefined | null,
+  sectionTitle: string,
+  itemLabel: string,
+  secondaryRoles?: (OperationalRole | string)[]
+): boolean {
+  return getMenuAccessLevel(`${sectionTitle}-${itemLabel}`, role, secondaryRoles) !== "none";
+}
 
-  // SUPER_ADMIN sees everything
-  if (enterprise === "SUPER_ADMIN") return true;
-
-  // Specific role restriction for admin_badal:
-  // Menubar yang muncul untuk role ini hanya submenu Badal Umroh & Wakaf (dan Dashboard)
-  if (role === "admin_badal") {
-    const badalAllowedKeys = new Set([
-      "UTAMA-Dashboard",
-      "BADAL & WAKAF-Badal Umroh & Wakaf",
-    ]);
-    return badalAllowedKeys.has(key);
-  }
-
-  // Hide SUPER_ADMIN-only items
-  const superAdminOnlyKeys = new Set([
-    "LAINNYA-Manajemen User",
-    "LAINNYA-Audit Trail",
-    "LAINNYA-Kesehatan Sistem",
-    "LAINNYA-Maintenance",
-  ]);
-  if (superAdminOnlyKeys.has(key)) return false;
-
-  // VIEWER sees only read-only operational items
-  if (enterprise === "VIEWER") {
-    const viewableKeys = new Set([
-      "UTAMA-Dashboard",
-      "PAKET UMROH-Paket Umroh",
-      "JAMAAH-Jamaah",
-      "PEMBAYARAN-Pembayaran",
-      "MANIFEST-Manifest",
-      "PERLENGKAPAN-Perlengkapan",
-      "LAINNYA-Laporan",
-    ]);
-    return viewableKeys.has(key);
-  }
-
-  // STAFF+ sees everything except super-admin-only
-  return true;
+export function isSidebarChildVisible(
+  role: OperationalRole | undefined | null,
+  sectionTitle: string,
+  parentLabel: string,
+  childLabel: string,
+  secondaryRoles?: (OperationalRole | string)[]
+): boolean {
+  return getMenuChildAccessLevel(sectionTitle, parentLabel, childLabel, role, secondaryRoles) !== "none";
 }
 
 // ── Route Protection ─────────────────────────────────────────
