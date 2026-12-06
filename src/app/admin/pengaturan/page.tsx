@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Save, Sparkles, Building2, CheckCircle2, User, MapPin, KeyRound, Lock, AlertCircle, Loader2, Phone, Mail, ShieldCheck, Eye, EyeOff } from "lucide-react";
 import { PermissionGuard } from "@/shared/components/PermissionGuard";
 import { Tabs } from "@/shared/components/ui/Tabs";
@@ -987,60 +988,91 @@ function DatabaseStorage() {
 // MAIN PENGATURAN PAGE
 // ============================================================
 
-export default function PengaturanPage() {
+const ALL_SETTINGS_TABS = [
+  { value: "perusahaan", label: "Profil Perusahaan (PT)" },
+  { value: "akun", label: "Akun Admin" },
+  { value: "sistem", label: "Preferensi Sistem" },
+  { value: "notifikasi", label: "Notifikasi" },
+  { value: "broadcast", label: "Broadcast Telegram" },
+  { value: "operasional", label: "Aturan Operasional" },
+  { value: "ocr", label: "Integrasi OCR" },
+  { value: "infra", label: "Infrastruktur" },
+];
+
+function PengaturanContent() {
   const { role, secondaryRoles = [] } = useSession();
-  const canAccessTelegramAndOcr =
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams?.get("tab") ?? null;
+
+  const hasFullSettingsAccess =
     role === "super_admin" ||
     role === "admin_operasional" ||
     secondaryRoles.includes("super_admin" as OperationalRole) ||
     secondaryRoles.includes("admin_operasional" as OperationalRole);
 
-  const availableTabs = [
-    { value: "perusahaan", label: "Profil Perusahaan (PT)" },
-    { value: "akun", label: "Akun Admin" },
-    { value: "sistem", label: "Preferensi Sistem" },
-    { value: "notifikasi", label: "Notifikasi" },
-    ...(canAccessTelegramAndOcr ? [{ value: "broadcast", label: "Broadcast Telegram" }] : []),
-    { value: "operasional", label: "Aturan Operasional" },
-    ...(canAccessTelegramAndOcr ? [{ value: "ocr", label: "Integrasi OCR" }] : []),
-    { value: "infra", label: "Infrastruktur" },
-  ];
+  const availableTabs = hasFullSettingsAccess
+    ? ALL_SETTINGS_TABS
+    : ALL_SETTINGS_TABS.filter((tab) => tab.value === "akun");
+
+  const defaultTab = hasFullSettingsAccess ? "perusahaan" : "akun";
+  const allowedValues = new Set(availableTabs.map((tab) => tab.value));
+
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedTab(null);
+  }, [requestedTab]);
+
+  const candidateTab = selectedTab ?? requestedTab;
+  const activeTab =
+    candidateTab && allowedValues.has(candidateTab) ? candidateTab : defaultTab;
 
   return (
-    <PermissionGuard module="sistem">
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Pengaturan</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Konfigurasi sistem, akun, dan preferensi operasional
-          </p>
-        </div>
-
-        <Tabs tabs={availableTabs}>
-          {(activeTab) => {
-            switch (activeTab) {
-              case "perusahaan":
-                return <ProfilPerusahaan />;
-              case "akun":
-                return <ProfilAkun />;
-              case "sistem":
-                return <PreferensiSistem />;
-              case "notifikasi":
-                return <NotifikasiSettings />;
-              case "broadcast":
-                return canAccessTelegramAndOcr ? <TelegramBroadcastTab /> : null;
-              case "operasional":
-                return <AturanOperasional />;
-              case "ocr":
-                return canAccessTelegramAndOcr ? <OcrSettingsTab /> : null;
-              case "infra":
-                return <DatabaseStorage />;
-              default:
-                return null;
-            }
-          }}
-        </Tabs>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Pengaturan</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Konfigurasi sistem, akun, dan preferensi operasional
+        </p>
       </div>
+
+      <Tabs tabs={availableTabs} activeTab={activeTab} onTabChange={setSelectedTab}>
+        {(currentTab) => {
+          if (!hasFullSettingsAccess && currentTab !== "akun") {
+            return <ProfilAkun />;
+          }
+          switch (currentTab) {
+            case "perusahaan":
+              return <ProfilPerusahaan />;
+            case "akun":
+              return <ProfilAkun />;
+            case "sistem":
+              return <PreferensiSistem />;
+            case "notifikasi":
+              return <NotifikasiSettings />;
+            case "broadcast":
+              return hasFullSettingsAccess ? <TelegramBroadcastTab /> : null;
+            case "operasional":
+              return <AturanOperasional />;
+            case "ocr":
+              return hasFullSettingsAccess ? <OcrSettingsTab /> : null;
+            case "infra":
+              return <DatabaseStorage />;
+            default:
+              return null;
+          }
+        }}
+      </Tabs>
+    </div>
+  );
+}
+
+export default function PengaturanPage() {
+  return (
+    <PermissionGuard module="sistem">
+      <Suspense fallback={null}>
+        <PengaturanContent />
+      </Suspense>
     </PermissionGuard>
   );
 }
