@@ -29,7 +29,7 @@ import {
 import { useState, useEffect } from "react";
 import { useAdminStore } from "@/stores/admin-store";
 import { useSession } from "@/shared/hooks/use-session";
-import { isSidebarItemVisible, isSuperAdmin } from "@/shared/lib/rbac-utils";
+import { isSidebarChildVisible, isSidebarItemVisible, isSuperAdmin } from "@/shared/lib/rbac-utils";
 import type { OperationalRole } from "@/shared/types";
 
 interface NavChild {
@@ -219,7 +219,7 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
   const pathname = usePathname();
   const { sidebarCollapsed: collapsed, toggleSidebar } = useAdminStore();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const { user } = useSession();
+  const { user, secondaryRoles } = useSession();
   const superAdmin = isSuperAdmin(role);
 
   // Build filtered sections based on role visibility
@@ -229,9 +229,27 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
       : adminNav
           .map((section) => ({
             ...section,
-            items: section.items.filter((item) =>
-              isSidebarItemVisible(role, section.title, item.label)
-            ),
+            items: section.items
+              .filter((item) =>
+                isSidebarItemVisible(role, section.title, item.label, secondaryRoles)
+              )
+              .map((item) =>
+                item.children
+                  ? {
+                      ...item,
+                      children: item.children.filter((child) =>
+                        isSidebarChildVisible(
+                          role,
+                          section.title,
+                          item.label,
+                          child.label,
+                          secondaryRoles
+                        )
+                      ),
+                    }
+                  : item
+              )
+              .filter((item) => !item.children || item.children.length > 0),
           }))
           .filter((section) => section.items.length > 0);
 
