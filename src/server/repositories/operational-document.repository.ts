@@ -133,4 +133,11 @@ export const operationalDocumentRepo = {
     });
     return mapRow(row);
   },
+
+  async delete(id: string) {
+    const doc = await (prisma as any).operationalDocument.findUnique({ where: { id } });
+    if (!doc) return null;
+    await (prisma as any).operationalDocument.delete({ where: { id } });
+    return mapRow(doc);
+  },
 };

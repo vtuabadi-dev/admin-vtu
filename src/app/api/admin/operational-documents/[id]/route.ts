@@ -52,3 +52,18 @@ export async function PATCH(
   const doc = await operationalDocumentRepo.activateVersion(params.id, session.user.id ?? undefined);
   return NextResponse.json({ success: true, data: doc });
 }
+
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: { id: string } },
+) {
+  const session = await auth();
+  if (!session?.user) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+  const perm = checkServerPermission(session, "sistem", "delete");
+  if (!perm.allowed) return NextResponse.json({ success: false, message: perm.reason }, { status: 403 });
+
+  const deleted = await operationalDocumentRepo.delete(params.id);
+  if (!deleted) return NextResponse.json({ success: false, message: "Dokumen tidak ditemukan" }, { status: 404 });
+
+  return NextResponse.json({ success: true, data: deleted });
+}
