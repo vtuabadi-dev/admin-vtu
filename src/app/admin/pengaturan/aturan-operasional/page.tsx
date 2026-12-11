@@ -110,11 +110,11 @@ export default function AturanOperasionalPage() {
 
   // ── Delete version ──────────────────────────────────────
   const handleDelete = async (doc: OperationalDoc) => {
-    const confirmMsg =
-      doc.status === "ACTIVE"
-        ? `Versi ${doc.version} (${doc.title}) sedang AKTIF. Yakin ingin menghapus versi ini?`
-        : `Yakin ingin menghapus versi ${doc.version} (${doc.title})?`;
-    if (!window.confirm(confirmMsg)) return;
+    if (doc.status === "ACTIVE") {
+      setActionError("Dokumen yang sedang aktif tidak dapat dihapus. Aktifkan versi lain terlebih dahulu.");
+      return;
+    }
+    if (!window.confirm(`Yakin ingin menghapus versi ${doc.version} (${doc.title})?`)) return;
 
     setActionLoading(`delete:${doc.id}`);
     setActionError("");
@@ -285,15 +285,24 @@ export default function AturanOperasionalPage() {
                         )}
                         <button
                           onClick={() => handleDelete(doc)}
-                          disabled={actionLoading === `activate:${doc.id}` || actionLoading === `delete:${doc.id}`}
-                          className="p-1 hover:bg-red-50 rounded"
-                          title="Hapus"
+                          disabled={
+                            doc.status === "ACTIVE" ||
+                            actionLoading === `activate:${doc.id}` ||
+                            actionLoading === `delete:${doc.id}`
+                          }
+                          className={cn(
+                            "p-1 rounded",
+                            doc.status === "ACTIVE"
+                              ? "opacity-40 cursor-not-allowed"
+                              : "hover:bg-red-50"
+                          )}
+                          title={doc.status === "ACTIVE" ? "Versi aktif tidak dapat dihapus" : "Hapus"}
                           aria-label={`Hapus versi ${doc.version}`}
                         >
                           {actionLoading === `delete:${doc.id}` ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin text-red-500" />
                           ) : (
-                            <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                            <Trash2 className={cn("w-3.5 h-3.5", doc.status === "ACTIVE" ? "text-gray-400" : "text-red-500")} />
                           )}
                         </button>
                       </div>

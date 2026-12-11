@@ -62,8 +62,27 @@ export async function DELETE(
   const perm = checkServerPermission(session, "sistem", "delete");
   if (!perm.allowed) return NextResponse.json({ success: false, message: perm.reason }, { status: 403 });
 
-  const deleted = await operationalDocumentRepo.delete(params.id);
-  if (!deleted) return NextResponse.json({ success: false, message: "Dokumen tidak ditemukan" }, { status: 404 });
+  const existing = await operationalDocumentRepo.findById(params.id);
+  if (!existing) return NextResponse.json({ success: false, message: "Dokumen tidak ditemukan" }, { status: 404 });
+  if (existing.status === "ACTIVE") {
+    return NextResponse.json(
+      { success: false, message: "Dokumen yang sedang aktif tidak dapat dihapus. Aktifkan versi lain terlebih dahulu." },
+      { status: 400 },
+    );
+  }
 
-  return NextResponse.json({ success: true, data: deleted });
+  try {
+    const deleted = await operationalDocumentRepo.delete(params.id);
+    if (!deleted) return NextResponse.json({ success: false, message: "Dokumen tidak ditemukan" }, { status: 404 });
+
+    return NextResponse.json({ success: true, data: deleted });
+  } catch (err) {
+    if (err instanceof Error && err.message === "ACTIVE_DOCUMENT_CANNOT_BE_DELETED") {
+      return NextResponse.json(
+        { success: false, message: "Dokumen yang sedang aktif tidak dapat dihapus. Aktifkan versi lain terlebih dahulu." },
+        { status: 400 },
+      );
+    }
+    throw err;
+  }
 }

@@ -67,18 +67,49 @@ describe("Aturan Operasional — Delete Version API & UI", () => {
 
     it("returns 404 when document does not exist", async () => {
       authMock.mockResolvedValue({ user: { id: "sa-1", role: "super_admin" } });
-      repoMock.delete.mockResolvedValue(null);
+      repoMock.findById.mockResolvedValue(null);
       const req = new NextRequest("http://localhost/api/admin/operational-documents/missing", {
         method: "DELETE",
       });
 
       const res = await DELETE(req, { params: { id: "missing" } });
       expect(res.status).toBe(404);
-      expect(repoMock.delete).toHaveBeenCalledWith("missing");
+      expect(repoMock.findById).toHaveBeenCalledWith("missing");
+      expect(repoMock.delete).not.toHaveBeenCalled();
     });
 
-    it("deletes document and returns 200 for super_admin", async () => {
+    it("returns 400 and rejects deletion when document is ACTIVE", async () => {
       authMock.mockResolvedValue({ user: { id: "sa-1", role: "super_admin" } });
+      repoMock.findById.mockResolvedValue({ id: "doc-1", version: "1.", status: "ACTIVE" });
+      const req = new NextRequest("http://localhost/api/admin/operational-documents/doc-1", {
+        method: "DELETE",
+      });
+
+      const res = await DELETE(req, { params: { id: "doc-1" } });
+      const json = await res.json();
+      expect(res.status).toBe(400);
+      expect(json.success).toBe(false);
+      expect(json.message).toMatch(/aktif/i);
+      expect(repoMock.delete).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when repository throws ACTIVE_DOCUMENT_CANNOT_BE_DELETED", async () => {
+      authMock.mockResolvedValue({ user: { id: "sa-1", role: "super_admin" } });
+      repoMock.findById.mockResolvedValue({ id: "doc-1", version: "1.", status: "DRAFT" });
+      repoMock.delete.mockRejectedValue(new Error("ACTIVE_DOCUMENT_CANNOT_BE_DELETED"));
+      const req = new NextRequest("http://localhost/api/admin/operational-documents/doc-1", {
+        method: "DELETE",
+      });
+
+      const res = await DELETE(req, { params: { id: "doc-1" } });
+      const json = await res.json();
+      expect(res.status).toBe(400);
+      expect(json.success).toBe(false);
+    });
+
+    it("deletes non-active document and returns 200 for super_admin", async () => {
+      authMock.mockResolvedValue({ user: { id: "sa-1", role: "super_admin" } });
+      repoMock.findById.mockResolvedValue({ id: "doc-2", version: "26.1", status: "DRAFT" });
       repoMock.delete.mockResolvedValue({ id: "doc-2", version: "26.1", status: "DRAFT" });
       const req = new NextRequest("http://localhost/api/admin/operational-documents/doc-2", {
         method: "DELETE",
@@ -138,7 +169,10 @@ describe("Aturan Operasional — Delete Version API & UI", () => {
       render(<AturanOperasionalPage />);
 
       const deleteBtnDraft = await screen.findByRole("button", { name: "Hapus versi 26.1" });
-      expect(screen.getByRole("button", { name: "Hapus versi 1." })).toBeInTheDocument();
+      const deleteBtnActive = screen.getByRole("button", { name: "Hapus versi 1." });
+      expect(deleteBtnActive).toBeDisabled();
+      expect(deleteBtnActive).toHaveAttribute("title", "Versi aktif tidak dapat dihapus");
+      expect(deleteBtnDraft).not.toBeDisabled();
 
       // Cancel confirmation -> no DELETE call
       fireEvent.click(deleteBtnDraft);

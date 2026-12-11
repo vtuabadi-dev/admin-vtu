@@ -137,7 +137,12 @@ export const operationalDocumentRepo = {
   async delete(id: string) {
     const doc = await (prisma as any).operationalDocument.findUnique({ where: { id } });
     if (!doc) return null;
-    await (prisma as any).operationalDocument.delete({ where: { id } });
+    if (doc.status === "ACTIVE") {
+      throw new Error("ACTIVE_DOCUMENT_CANNOT_BE_DELETED");
+    }
+    await (prisma as any).operationalDocument.deleteMany({
+      where: { id, status: { not: "ACTIVE" } },
+    });
     return mapRow(doc);
   },
 };
