@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Search,
   CheckCircle,
@@ -368,14 +368,19 @@ function PaymentReviewTabContent() {
   const [cascadeGroupDelete, setCascadeGroupDelete] = useState(true);
   const [isDeletingPayment, setIsDeletingPayment] = useState(false);
 
+  const reviewRequest = useRef({ sequence: 0, pending: false });
+
   const loadData = useCallback(async (isSilent = false) => {
+    const sequence = ++reviewRequest.current.sequence;
+    reviewRequest.current.pending = true;
     try {
       if (!isSilent && cachedReviewQueue === null) {
         setLoading(true);
       }
-      const res = await fetch("/api/pembayaran/review?status=all");
+      const res = await fetch("/api/pembayaran/review?status=all", { cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
+        if (sequence !== reviewRequest.current.sequence) return;
         const data = json.data ?? [];
         setCachedReviewQueue(data);
         if (typeof window !== "undefined") {
@@ -388,13 +393,27 @@ function PaymentReviewTabContent() {
     } catch (err) {
       console.error("Failed to load review queue:", err);
     } finally {
-      setLoading(false);
+      if (sequence === reviewRequest.current.sequence) {
+        reviewRequest.current.pending = false;
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadData(initialQueue.length > 0);
   }, [loadData, initialQueue.length]);
+
+  // Keep the queue fresh when changes from another device don't reach the realtime bus.
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !reviewRequest.current.pending) {
+        void loadData(true);
+      }
+    }, 15_000);
+
+    return () => window.clearInterval(interval);
+  }, [loadData]);
 
   // Subscribe to realtime mutations (invoices, pembayaran, groups)
   useEffect(() => {
