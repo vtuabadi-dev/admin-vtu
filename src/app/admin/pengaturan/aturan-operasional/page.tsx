@@ -7,7 +7,7 @@ import { Badge } from "@/shared/components/ui/Badge";
 import { RichTextEditor } from "@/shared/components/RichTextEditor";
 import { cn } from "@/shared/lib/utils";
 import {
-  FileText, Plus, Edit3, CheckCircle, X, Loader2, AlertCircle,
+  FileText, Plus, Edit3, CheckCircle, X, Loader2, AlertCircle, Trash2,
 } from "lucide-react";
 
 // ── Types ──────────────────────────────────────────────────
@@ -37,6 +37,7 @@ export default function AturanOperasionalPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
 
   // Form state
   const [formTitle, setFormTitle] = useState("");
@@ -91,11 +92,44 @@ export default function AturanOperasionalPage() {
 
   // ── Activate version ────────────────────────────────────
   const handleActivate = async (id: string) => {
-    setActionLoading(id);
+    setActionLoading(`activate:${id}`);
+    setActionError("");
     try {
-      await fetch(`/api/admin/operational-documents/${id}`, { method: "PATCH" });
-      fetchDocs();
-    } catch { /* */ }
+      const res = await fetch(`/api/admin/operational-documents/${id}`, { method: "PATCH" });
+      const data = await res.json();
+      if (!data.success) {
+        setActionError(data.message ?? "Gagal mengaktifkan versi dokumen.");
+      } else {
+        await fetchDocs();
+      }
+    } catch {
+      setActionError("Gagal mengaktifkan versi dokumen.");
+    }
+    setActionLoading(null);
+  };
+
+  // ── Delete version ──────────────────────────────────────
+  const handleDelete = async (doc: OperationalDoc) => {
+    if (doc.status === "ACTIVE") {
+      setActionError("Dokumen yang sedang aktif tidak dapat dihapus. Aktifkan versi lain terlebih dahulu.");
+      return;
+    }
+    if (!window.confirm(`Yakin ingin menghapus versi ${doc.version} (${doc.title})?`)) return;
+
+    setActionLoading(`delete:${doc.id}`);
+    setActionError("");
+    try {
+      const res = await fetch(`/api/admin/operational-documents/${doc.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (data.success) {
+        if (editId === doc.id) resetForm();
+        await fetchDocs();
+      } else {
+        setActionError(data.message ?? "Gagal menghapus versi dokumen.");
+      }
+    } catch {
+      setActionError("Gagal menghapus versi dokumen. Coba lagi.");
+    }
     setActionLoading(null);
   };
 
@@ -183,6 +217,12 @@ export default function AturanOperasionalPage() {
       )}
 
       {/* Document list */}
+      {actionError && (
+        <div className="flex items-center gap-2 text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <CardTitle className="text-base">Daftar Versi — {typeConfig.label}</CardTitle>
@@ -232,17 +272,39 @@ export default function AturanOperasionalPage() {
                         {(doc.status === "DRAFT" || doc.status === "ARCHIVED") && (
                           <button
                             onClick={() => handleActivate(doc.id)}
-                            disabled={actionLoading === doc.id}
+                            disabled={actionLoading === `activate:${doc.id}` || actionLoading === `delete:${doc.id}`}
                             className="p-1 hover:bg-green-50 rounded"
                             title="Aktifkan"
                           >
-                            {actionLoading === doc.id ? (
+                            {actionLoading === `activate:${doc.id}` ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin text-green-500" />
                             ) : (
                               <CheckCircle className="w-3.5 h-3.5 text-green-500" />
                             )}
                           </button>
                         )}
+                        <button
+                          onClick={() => handleDelete(doc)}
+                          disabled={
+                            doc.status === "ACTIVE" ||
+                            actionLoading === `activate:${doc.id}` ||
+                            actionLoading === `delete:${doc.id}`
+                          }
+                          className={cn(
+                            "p-1 rounded",
+                            doc.status === "ACTIVE"
+                              ? "opacity-40 cursor-not-allowed"
+                              : "hover:bg-red-50"
+                          )}
+                          title={doc.status === "ACTIVE" ? "Versi aktif tidak dapat dihapus" : "Hapus"}
+                          aria-label={`Hapus versi ${doc.version}`}
+                        >
+                          {actionLoading === `delete:${doc.id}` ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-red-500" />
+                          ) : (
+                            <Trash2 className={cn("w-3.5 h-3.5", doc.status === "ACTIVE" ? "text-gray-400" : "text-red-500")} />
+                          )}
+                        </button>
                       </div>
                     </td>
                   </tr>

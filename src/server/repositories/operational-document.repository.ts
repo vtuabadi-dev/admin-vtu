@@ -133,4 +133,25 @@ export const operationalDocumentRepo = {
     });
     return mapRow(row);
   },
+
+  async delete(id: string) {
+    const doc = await (prisma as any).operationalDocument.findUnique({ where: { id } });
+    if (!doc) return null;
+    if (doc.status === "ACTIVE") {
+      throw new Error("ACTIVE_DOCUMENT_CANNOT_BE_DELETED");
+    }
+    const result = await (prisma as any).operationalDocument.deleteMany({
+      where: { id, status: { not: "ACTIVE" } },
+    });
+    if (result.count === 1) {
+      return mapRow(doc);
+    }
+
+    const latest = await (prisma as any).operationalDocument.findUnique({ where: { id } });
+    if (!latest) return null;
+    if (latest.status === "ACTIVE") {
+      throw new Error("ACTIVE_DOCUMENT_CANNOT_BE_DELETED");
+    }
+    throw new Error("DOCUMENT_DELETE_CONFLICT");
+  },
 };
