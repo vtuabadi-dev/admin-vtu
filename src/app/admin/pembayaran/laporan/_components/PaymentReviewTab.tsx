@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import Link from "next/link";
 import {
   Search,
   CheckCircle,
@@ -139,6 +140,14 @@ export default
 function PaymentReviewTabContent() {
   const initialQueue = getInitialReviewQueue();
   const [queue, setQueue] = useState<any[]>(initialQueue);
+  const [registrationsAwaitingInvoice, setRegistrationsAwaitingInvoice] = useState<{
+    id: string;
+    kodeRegistrasi: string;
+    namaPerwakilan: string;
+    paxCount: number;
+    createdAt: string;
+    keberangkatan: { namaPaket: string };
+  }[]>([]);
   const [loading, setLoading] = useState(initialQueue.length === 0);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<any | null>(null);
@@ -389,6 +398,7 @@ function PaymentReviewTabContent() {
           } catch {}
         }
         setQueue(data);
+        setRegistrationsAwaitingInvoice(json.registrationsAwaitingInvoice ?? []);
       }
     } catch (err) {
       console.error("Failed to load review queue:", err);
@@ -1425,7 +1435,16 @@ function PaymentReviewTabContent() {
     );
   }, [selectedPayment]);
 
-  const filteredQueue = queue.filter((p) => {
+  const registrationRows = registrationsAwaitingInvoice.map((registration) => ({
+    id: `registration:${registration.id}`,
+    kodeRegistrasi: registration.kodeRegistrasi,
+    namaGroup: registration.namaPerwakilan,
+    createdAt: registration.createdAt,
+    status: "awaiting_invoice",
+    invoiceRegistration: registration,
+  }));
+
+  const filteredQueue = [...registrationRows, ...queue].filter((p) => {
     const isLogEntry = isReviewLogOnlyEntry(p);
     if (statusFilter === "logged") {
       if (!isLogEntry) return false;
@@ -1648,7 +1667,8 @@ function PaymentReviewTabContent() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-2.5 py-1.5 bg-background border rounded-lg text-xs font-medium focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            <option value="all">Semua Status ({queue.length})</option>
+            <option value="all">Semua Status ({queue.length + registrationRows.length})</option>
+            <option value="awaiting_invoice">Menunggu invoice ({registrationRows.length})</option>
             <option value="pending">Menunggu ({cashQueue.filter((q) => q.status === "pending").length})</option>
             <option value="verified">Disetujui ({cashQueue.filter((q) => q.status === "verified").length})</option>
             <option value="rejected">Ditolak ({cashQueue.filter((q) => q.status === "rejected").length})</option>
@@ -1727,8 +1747,8 @@ function PaymentReviewTabContent() {
           {filteredQueue.length === 0 ? (
             <EmptyState
               icon={ClipboardCheck}
-              title="Tidak ada pembayaran ditemukan"
-              description="Tidak ada transaksi pembayaran yang cocok dengan filter pencarian saat ini."
+              title="Tidak ada peninjauan ditemukan"
+              description="Tidak ada pendaftaran atau pembayaran yang cocok dengan filter pencarian."
             />
           ) : (
             <Card>
@@ -1749,6 +1769,29 @@ function PaymentReviewTabContent() {
                     </thead>
                     <tbody className="divide-y text-xs">
                       {filteredQueue.map((p, idx) => {
+                        if (p.invoiceRegistration) {
+                          return (
+                            <tr key={p.id}>
+                              <td className="px-2.5 py-2.5 text-center">{idx + 1}</td>
+                              <td className="px-2.5 py-2.5">
+                                <div className="font-mono font-semibold">{p.kodeRegistrasi}</div>
+                                <div>{p.namaGroup}</div>
+                                <div className="text-muted-foreground">
+                                  {p.invoiceRegistration.keberangkatan.namaPaket} · {p.invoiceRegistration.paxCount} PAX
+                                </div>
+                              </td>
+                              <td colSpan={selectedPayment ? 3 : 6} className="px-2.5 py-2.5">
+                                <span className="font-semibold text-amber-700">Menunggu invoice</span>
+                                <Link
+                                  className="ml-3 text-primary underline"
+                                  href="/admin/jamaah/registrasi#riwayat-pendaftaran"
+                                >
+                                  Tindak lanjuti pendaftaran
+                                </Link>
+                              </td>
+                            </tr>
+                          );
+                        }
                         const isSelected = selectedPayment?.id === p.id;
                         const isLogEntry = isReviewLogOnlyEntry(p);
                         return (

@@ -266,7 +266,7 @@ function LeadManagementPanel() {
       <CardContent className="p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div className="flex items-center gap-2">
-            <h3 className="font-bold text-sm text-foreground">Riwayat Pendaftaran & Lead ({leads.length})</h3>
+            <h3 id="riwayat-pendaftaran" className="font-bold text-sm text-foreground">Riwayat Pendaftaran & Lead ({leads.length})</h3>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
