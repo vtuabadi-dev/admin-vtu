@@ -78,7 +78,7 @@ describe("Aturan Operasional — Delete Version API & UI", () => {
       expect(repoMock.delete).not.toHaveBeenCalled();
     });
 
-    it("returns 400 and rejects deletion when document is ACTIVE", async () => {
+    it("returns 409 and rejects deletion when document is ACTIVE", async () => {
       authMock.mockResolvedValue({ user: { id: "sa-1", role: "super_admin" } });
       repoMock.findById.mockResolvedValue({ id: "doc-1", version: "1.", status: "ACTIVE" });
       const req = new NextRequest("http://localhost/api/admin/operational-documents/doc-1", {
@@ -87,13 +87,13 @@ describe("Aturan Operasional — Delete Version API & UI", () => {
 
       const res = await DELETE(req, { params: { id: "doc-1" } });
       const json = await res.json();
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(409);
       expect(json.success).toBe(false);
       expect(json.message).toMatch(/aktif/i);
       expect(repoMock.delete).not.toHaveBeenCalled();
     });
 
-    it("returns 400 when repository throws ACTIVE_DOCUMENT_CANNOT_BE_DELETED", async () => {
+    it("returns 409 when repository throws ACTIVE_DOCUMENT_CANNOT_BE_DELETED", async () => {
       authMock.mockResolvedValue({ user: { id: "sa-1", role: "super_admin" } });
       repoMock.findById.mockResolvedValue({ id: "doc-1", version: "1.", status: "DRAFT" });
       repoMock.delete.mockRejectedValue(new Error("ACTIVE_DOCUMENT_CANNOT_BE_DELETED"));
@@ -103,7 +103,22 @@ describe("Aturan Operasional — Delete Version API & UI", () => {
 
       const res = await DELETE(req, { params: { id: "doc-1" } });
       const json = await res.json();
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(409);
+      expect(json.success).toBe(false);
+      expect(json.message).toMatch(/aktif/i);
+    });
+
+    it("returns 409 when repository throws DOCUMENT_DELETE_CONFLICT", async () => {
+      authMock.mockResolvedValue({ user: { id: "sa-1", role: "super_admin" } });
+      repoMock.findById.mockResolvedValue({ id: "doc-2", version: "26.1", status: "DRAFT" });
+      repoMock.delete.mockRejectedValue(new Error("DOCUMENT_DELETE_CONFLICT"));
+      const req = new NextRequest("http://localhost/api/admin/operational-documents/doc-2", {
+        method: "DELETE",
+      });
+
+      const res = await DELETE(req, { params: { id: "doc-2" } });
+      const json = await res.json();
+      expect(res.status).toBe(409);
       expect(json.success).toBe(false);
     });
 

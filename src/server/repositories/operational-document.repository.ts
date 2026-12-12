@@ -140,9 +140,18 @@ export const operationalDocumentRepo = {
     if (doc.status === "ACTIVE") {
       throw new Error("ACTIVE_DOCUMENT_CANNOT_BE_DELETED");
     }
-    await (prisma as any).operationalDocument.deleteMany({
+    const result = await (prisma as any).operationalDocument.deleteMany({
       where: { id, status: { not: "ACTIVE" } },
     });
-    return mapRow(doc);
+    if (result.count === 1) {
+      return mapRow(doc);
+    }
+
+    const latest = await (prisma as any).operationalDocument.findUnique({ where: { id } });
+    if (!latest) return null;
+    if (latest.status === "ACTIVE") {
+      throw new Error("ACTIVE_DOCUMENT_CANNOT_BE_DELETED");
+    }
+    throw new Error("DOCUMENT_DELETE_CONFLICT");
   },
 };

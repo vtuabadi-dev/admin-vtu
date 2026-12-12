@@ -67,7 +67,7 @@ export async function DELETE(
   if (existing.status === "ACTIVE") {
     return NextResponse.json(
       { success: false, message: "Dokumen yang sedang aktif tidak dapat dihapus. Aktifkan versi lain terlebih dahulu." },
-      { status: 400 },
+      { status: 409 },
     );
   }
 
@@ -80,7 +80,13 @@ export async function DELETE(
     if (err instanceof Error && err.message === "ACTIVE_DOCUMENT_CANNOT_BE_DELETED") {
       return NextResponse.json(
         { success: false, message: "Dokumen yang sedang aktif tidak dapat dihapus. Aktifkan versi lain terlebih dahulu." },
-        { status: 400 },
+        { status: 409 },
+      );
+    }
+    if (err instanceof Error && err.message === "DOCUMENT_DELETE_CONFLICT") {
+      return NextResponse.json(
+        { success: false, message: "Terjadi konflik saat menghapus dokumen. Silakan muat ulang dan coba lagi." },
+        { status: 409 },
       );
     }
     throw err;
