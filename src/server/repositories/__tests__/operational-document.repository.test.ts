@@ -95,4 +95,3 @@ describe("operationalDocumentRepo.delete", () => {
     expect(findUniqueMock).toHaveBeenCalledTimes(2);
   });
 });
-
