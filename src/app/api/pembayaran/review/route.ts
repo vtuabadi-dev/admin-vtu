@@ -18,8 +18,20 @@ export async function GET(request: Request) {
       console.warn("[review-api] Background sync error:", err);
     });
 
-    const data = await pembayaranRepo.getReviewQueue(status);
-    return NextResponse.json({ success: true, data });
+    const [data, registrationsAwaitingInvoice] = await Promise.all([
+      pembayaranRepo.getReviewQueue(status),
+      !status || status === "all"
+        ? pembayaranRepo.getRegistrationsAwaitingInvoice()
+        : Promise.resolve([]),
+    ]);
+    const queuedRegistrationCodes = new Set(data.map((entry) => entry.kodeRegistrasi));
+    return NextResponse.json({
+      success: true,
+      data,
+      registrationsAwaitingInvoice: registrationsAwaitingInvoice.filter(
+        (registration) => !queuedRegistrationCodes.has(registration.kodeRegistrasi)
+      ),
+    });
   } catch (error) {
     return NextResponse.json({ success: false, message: (error as Error).message }, { status: 500 });
   }

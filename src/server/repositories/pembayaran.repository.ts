@@ -415,6 +415,34 @@ export const pembayaranRepo = {
     }
   },
 
+  async getRegistrationsAwaitingInvoice() {
+    return prisma.registrationRequest.findMany({
+      where: {
+        status: "DRAFT",
+        termsAccepted: true,
+        AND: [
+          { OR: [{ leadStatus: null }, { leadStatus: { not: "DITOLAK" } }] },
+          {
+            OR: [
+              { groupId: null },
+              { group: { is: { pembayaran: { none: {} }, invoices: { none: {} } } } },
+            ],
+          },
+        ],
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 150,
+      select: {
+        id: true,
+        kodeRegistrasi: true,
+        namaPerwakilan: true,
+        paxCount: true,
+        createdAt: true,
+        keberangkatan: { select: { namaPaket: true } },
+      },
+    });
+  },
+
   async getReviewQueue(statusFilter?: string) {
     // Pure read query — sync logic moved to syncPendingRegistrations()
     const includeInvoiceLogs =
