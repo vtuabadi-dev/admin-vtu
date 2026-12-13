@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback, Suspense } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   FileText,
@@ -22,6 +22,7 @@ import {
   Sparkles,
   UploadCloud,
   ExternalLink,
+  Trash2,
 } from "lucide-react";
 import { Card, CardContent } from "@/shared/components/ui/Card";
 import { StatusBadge, Badge } from "@/shared/components/ui/Badge";
@@ -46,6 +47,8 @@ import { extractFilesFromEvent } from "@/shared/lib/file-drop-utils";
 import PasFotoStudio from "./_components/PasFotoStudio";
 import { autoProcessPasFoto } from "@/shared/lib/pas-foto-utils";
 import { compressOcrDocument } from "@/shared/lib/ocr-image-compressor";
+import { useSession } from "@/shared/hooks/use-session";
+import { hasModulePermission } from "@/shared/lib/rbac-utils";
 
 // ============================================================
 // CONSTANTS
@@ -252,6 +255,8 @@ import { useOperationalStore } from "@/stores/operational-store";
 // ============================================================
 
 function DokumenPageContent() {
+  const { role } = useSession();
+  const canRemoveUpload = Boolean(role && hasModulePermission(role, "dokumen", "create"));
   const searchParams = useSearchParams();
   const storeKbrList = useOperationalStore((s) => s.keberangkatanList);
   const storeGroupList = useOperationalStore((s) => s.groupList);
@@ -319,6 +324,8 @@ function DokumenPageContent() {
   }, [searchYear, searchSeq]);
   const [foundMembers, setFoundMembers] = useState<any[]>([]);
   const [uploadDocuments, setUploadDocuments] = useState<any[]>([]);
+  const [deletingDocument, setDeletingDocument] = useState(false);
+  const selectedUploadJamaahId = useRef<string>();
   const [uploadPreviews, setUploadPreviews] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
   const [extractingOcr, setExtractingOcr] = useState<string | null>(null);
@@ -704,6 +711,7 @@ function DokumenPageContent() {
 
   // --- Upload Dokumen Tab Functions ---
   async function selectJamaahMember(member: any) {
+    selectedUploadJamaahId.current = member.id;
     setSelectedJamaah(member);
     setUploadDocuments([]);
     setUploadPreviews({});
@@ -711,19 +719,32 @@ function DokumenPageContent() {
     setSavedOcrDocs({});
     setEditingOcrDocs({});
     setActiveDocType("paspor");
+    setPasporHasEndorsement(null);
+    setPasporPageTab("hal1");
+    setEndorsementDoc(null);
+    setEndorsementPreview("");
+    setEndorsementOcrResult(null);
 
     try {
       const docRes = await fetch(`/api/jamaah/${member.id}/dokumen`);
       if (docRes.ok) {
         const docJson = await docRes.json();
+        if (selectedUploadJamaahId.current !== member.id) return;
         const docs = docJson.data ?? [];
         setUploadDocuments(docs);
+        const passport = docs.find((doc: DokumenItem) => doc.jenis === "paspor");
+        if (passport?.endorsementFileUrl) {
+          setPasporHasEndorsement(true);
+          setEndorsementDoc({ id: passport.id, fileUrl: passport.endorsementFileUrl });
+          if (passport.endorsementName) setEndorsementOcrResult({ namaLengkap: passport.endorsementName });
+        }
         const initialOcr: Record<string, any> = {};
         const savedStatus: Record<string, boolean> = {};
         docs.forEach((d: any) => {
           let data = d.manualData || d.ocrData;
           if (data) {
             if (d.jenis === "paspor") {
+              if (d.endorsementFileUrl) data = { ...data, namaLengkap: d.endorsementName ?? "" };
               if (!data.nik && member.nik) data = { ...data, nik: member.nik };
               if (!data.tempatLahir && member.tempatLahir) data = { ...data, tempatLahir: member.tempatLahir };
               if (!data.tanggalLahir && member.tanggalLahir) data = { ...data, tanggalLahir: member.tanggalLahir };
@@ -747,7 +768,7 @@ function DokumenPageContent() {
         // Initialize baseline fields for paspor, ktp, kk, akta if not already populated from database
         if (!initialOcr["paspor"]) {
           initialOcr["paspor"] = {
-            namaLengkap: member.namaLengkap || "",
+            namaLengkap: passport?.endorsementFileUrl ? passport.endorsementName ?? "" : member.namaLengkap || "",
             nomorPaspor: member.nomorPaspor && member.nomorPaspor !== "-" ? member.nomorPaspor : "",
             tempatTerbitPaspor: member.tempatTerbitPaspor || member.tempatTerbit || member.kotaPaspor || "",
             tanggalTerbitPaspor: member.tanggalTerbitPaspor ? new Date(member.tanggalTerbitPaspor).toISOString().split("T")[0] : "",
@@ -812,6 +833,7 @@ function DokumenPageContent() {
 
     setUploadSearching(true);
     setUploadError("");
+    selectedUploadJamaahId.current = undefined;
     setSelectedJamaah(null);
     setFoundMembers([]);
     setUploadDocuments([]);
@@ -917,6 +939,7 @@ function DokumenPageContent() {
   }, [searchParams]);
 
   function handleClearJamaah() {
+    selectedUploadJamaahId.current = undefined;
     setSelectedJamaah(null);
     setFoundMembers([]);
     setUploadDocuments([]);
@@ -948,7 +971,7 @@ function DokumenPageContent() {
   async function handleSaveSingleOcr(jenis: string) {
     if (!selectedJamaah) return;
     const doc = uploadDocuments.find((d) => d.jenis === jenis);
-    const ocrData = ocrResults[jenis];
+    let ocrData = ocrResults[jenis];
     if (!ocrData) return;
 
     setSubmitting(true);
@@ -968,6 +991,11 @@ function DokumenPageContent() {
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         throw new Error(json.message || "Gagal menyimpan data ke manifest");
+      }
+      const saved = (await res.json()).data;
+      if (saved?.manualData) {
+        ocrData = saved.manualData;
+        setOcrResults((prev) => ({ ...prev, [jenis]: saved.manualData }));
       }
 
       setSavedOcrDocs((prev) => ({ ...prev, [jenis]: true }));
@@ -1086,7 +1114,7 @@ function DokumenPageContent() {
   }
 
   async function uploadFile(file: File, jenis: string) {
-    if (!selectedJamaah) return;
+    if (!selectedJamaah || deletingDocument) return;
     setUploading(true);
 
     try {
@@ -1116,7 +1144,7 @@ function DokumenPageContent() {
       setUploadDocuments((prev) => {
         const existing = prev.find((d) => d.jenis === jenis);
         if (existing) {
-          return prev.map((d) => (d.jenis === jenis ? { ...d, fileUrl: finalFileUrl, status: "verified", dataStatus: "valid" } : d));
+          return prev.map((d) => (d.jenis === jenis ? { ...d, ...uploadedDoc, fileUrl: finalFileUrl, status: "verified", dataStatus: "valid" } : d));
         } else {
           return [...prev, { ...(uploadedDoc || {}), id: docId, jenis, fileUrl: finalFileUrl, status: "verified", dataStatus: "valid" }];
         }
@@ -1204,7 +1232,12 @@ function DokumenPageContent() {
 
       // Jika mode endorsement halaman 1 — simpan di ocrResults[jenis] tanpa nama
       // Nama akan digabung dari endorsementOcrResult saat submit
-      setOcrResults((prev) => ({ ...prev, [jenis]: json.data }));
+      setOcrResults((prev) => ({
+        ...prev,
+        [jenis]: jenis === "paspor" && pasporHasEndorsement && !json.data.namaLengkap
+          ? { ...json.data, namaLengkap: prev.paspor?.namaLengkap ?? "" }
+          : json.data,
+      }));
 
       // Spontaneously sync OCR results to storeJamaah & completion matrix
       if (storeJamaah && selectedJamaah) {
@@ -1264,7 +1297,7 @@ function DokumenPageContent() {
    * dengan mode paspor_endorsement_nama untuk mengambil hanya namaLengkap.
    */
   async function uploadEndorsementFile(file: File) {
-    if (!selectedJamaah) return;
+    if (!selectedJamaah || deletingDocument) return;
 
     const previewUrl = URL.createObjectURL(file);
     setEndorsementPreview(previewUrl);
@@ -1278,6 +1311,7 @@ function DokumenPageContent() {
       formData.append("file", fileToUpload);
       formData.append("jamaahId", selectedJamaah.id);
       formData.append("jenisDokumen", "paspor");
+      formData.append("passportPage", "endorsement");
 
       const res = await fetch("/api/dokumen/upload", {
         method: "POST",
@@ -1292,6 +1326,14 @@ function DokumenPageContent() {
       const dokumenId: string = uploadedDoc?.id ?? "";
 
       setEndorsementDoc({ id: dokumenId, fileUrl });
+      setEndorsementOcrResult(null);
+      setOcrResults((prev) => ({ ...prev, paspor: { ...prev.paspor, namaLengkap: "" } }));
+      if (json.data.dokumen) {
+        setUploadDocuments((prev) => [
+          ...prev.filter((doc) => doc.jenis !== "paspor"),
+          json.data.dokumen,
+        ]);
+      }
 
       // Auto-OCR halaman endorsement — hanya ekstrak nama
       if (fileUrl && dokumenId) {
@@ -1423,6 +1465,9 @@ function DokumenPageContent() {
       if (!res.ok) throw new Error(json.message || "Gagal mengekstrak nama endorsement");
 
       setEndorsementOcrResult(json.data);
+      setUploadDocuments((prev) => prev.map((item) => item.id === doc.id
+        ? { ...item, endorsementName: json.data.namaLengkap }
+        : item));
 
       // Gabungkan nama dari endorsement ke ocrResults paspor
       setOcrResults((prev) => ({
@@ -1434,9 +1479,7 @@ function DokumenPageContent() {
       }));
     } catch (err) {
       console.error("Endorsement OCR error:", err);
-      if (!overrideDoc) {
-        alert(`Gagal mengekstrak nama endorsement: ${(err as Error).message}`);
-      }
+      alert(`Gagal mengekstrak nama endorsement: ${(err as Error).message}`);
     } finally {
       setExtractingEndorsement(false);
     }
@@ -1474,6 +1517,54 @@ function DokumenPageContent() {
   }
 
   // --- Document Actions ---
+  async function handleDeleteUpload(jenis: DokumenJenis) {
+    if (!canRemoveUpload || !selectedJamaah || deletingDocument) return;
+    const jamaahId = selectedJamaah.id;
+    const doc = uploadDocuments.find((item) => item.jenis === jenis);
+    if (!window.confirm(`Hapus ${LABEL_DOKUMEN[jenis]} untuk ${selectedJamaah.namaLengkap}? File yang terhubung akan dipindahkan ke Sampah Google Drive.`)) return;
+
+    setDeletingDocument(true);
+    try {
+      if (doc) {
+        const query = doc.uploadedAt ? `?uploadedAt=${encodeURIComponent(doc.uploadedAt)}` : "";
+        const res = await fetch(`/api/dokumen/${encodeURIComponent(doc.id)}${query}`, { method: "DELETE" });
+        if (!res.ok && res.status !== 404) {
+          const json = await res.json().catch(() => ({}));
+          throw new Error(json.message || "Gagal menghapus dokumen");
+        }
+      }
+
+      if (selectedUploadJamaahId.current === jamaahId) {
+        setUploadDocuments((prev) => prev.filter((item) => item.jenis !== jenis));
+        setUploadPreviews(({ [jenis]: removed, ...rest }) => {
+          if (removed?.startsWith("blob:")) URL.revokeObjectURL(removed);
+          return rest;
+        });
+        setOcrResults(({ [jenis]: _removed, ...rest }) => rest);
+        setSavedOcrDocs((prev) => ({ ...prev, [jenis]: false }));
+        setEditingOcrDocs((prev) => ({ ...prev, [jenis]: false }));
+        if (jenis === "paspor") {
+          setEndorsementDoc(null);
+          setEndorsementPreview("");
+          setEndorsementOcrResult(null);
+          setPasporHasEndorsement(null);
+          setPasporPageTab("hal1");
+        }
+      }
+
+      const latestJamaah = useOperationalStore.getState().jamaahList;
+      const updated = latestJamaah.map((member) => member.id === jamaahId
+        ? { ...member, dokumen: member.dokumen?.filter((item) => item.jenis !== jenis) }
+        : member);
+      setStoreJamaah(updated);
+      if (selectedPackage) setCompletionMatrix(buildMatrixFromJamaah(updated, selectedPackage, groups));
+    } catch (error) {
+      alert((error as Error).message);
+    } finally {
+      setDeletingDocument(false);
+    }
+  }
+
   async function handleApprove() {
     if (!selectedReview) return;
     setUpdating(true);
@@ -1523,6 +1614,7 @@ function DokumenPageContent() {
   async function handleGoToUpload(row: any) {
     setUploadSearching(true);
     setUploadError("");
+    selectedUploadJamaahId.current = undefined;
     setSelectedJamaah(null);
     setFoundMembers([]);
     setUploadPreviews({});
@@ -2202,7 +2294,8 @@ function DokumenPageContent() {
                       </div>
 
                       {ALL_DOC_JENIS.map((jenis) => {
-                        const isUploaded = uploadDocuments.some((d) => d.jenis === jenis) || uploadPreviews[jenis];
+                        const document = uploadDocuments.find((d) => d.jenis === jenis);
+                        const isUploaded = Boolean(document?.fileUrl || document?.endorsementFileUrl || uploadPreviews[jenis]);
                         const isSelected = activeDocType === jenis;
                         const isSaved = savedOcrDocs[jenis];
                         const isDraggingOverThis = dragOverDocType === jenis;
@@ -2283,6 +2376,23 @@ function DokumenPageContent() {
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                 </Button>
+                                {canRemoveUpload && (isUploaded || document?.id) && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-6 w-6 rounded-full p-0 text-destructive"
+                                    disabled={deletingDocument || uploading || uploadingEndorsement || Boolean(extractingOcr) || extractingEndorsement || submitting}
+                                    title={`Hapus ${LABEL_DOKUMEN[jenis]}`}
+                                    aria-label={`Hapus ${LABEL_DOKUMEN[jenis]}`}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      void handleDeleteUpload(jenis);
+                                    }}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                )}
                               </div>
                             </div>
 
@@ -2332,10 +2442,10 @@ function DokumenPageContent() {
                                       setActiveDocType("paspor");
                                       handleFileSelect(e, "paspor");
                                     }}
-                                    disabled={uploading}
+                                    disabled={uploading || deletingDocument}
                                   />
                                   <p className="text-[10px] font-semibold text-stone-700 dark:text-stone-300">Hal.1 (Data)</p>
-                                  <p className="text-[9px] text-muted-foreground">{isUploaded ? "Ganti / Drop" : "Upload / Drop"}</p>
+                                  <p className="text-[9px] text-muted-foreground">{document?.fileUrl || uploadPreviews[jenis] ? "Ganti / Drop" : "Upload / Drop"}</p>
                                 </div>
                                 <div
                                   className="relative border border-dashed rounded-lg p-2 text-center hover:bg-amber-100/50 dark:hover:bg-amber-950/40 transition-colors border-amber-300"
@@ -2351,7 +2461,7 @@ function DokumenPageContent() {
                                       setActiveDocType("paspor");
                                       handleEndorsementFileSelect(e);
                                     }}
-                                    disabled={uploadingEndorsement}
+                                    disabled={uploadingEndorsement || deletingDocument}
                                   />
                                   <p className="text-[10px] font-semibold text-amber-800 dark:text-amber-300">Hal.2 (Nama)</p>
                                   <p className="text-[9px] text-muted-foreground">{endorsementDoc ? "Ganti / Drop" : "Upload / Drop"}</p>
@@ -2372,7 +2482,7 @@ function DokumenPageContent() {
                                     setActiveDocType(jenis);
                                     handleFileSelect(e, jenis);
                                   }}
-                                  disabled={uploading}
+                                  disabled={uploading || deletingDocument}
                                 />
                                 <div className="flex items-center justify-center gap-1.5 text-stone-600 dark:text-stone-400">
                                   <FileImage className="h-3.5 w-3.5 text-stone-400" />
@@ -2415,8 +2525,14 @@ function DokumenPageContent() {
                                 variant="outline"
                                 size="sm"
                                 className="h-8 text-xs"
-                                onClick={() => handleExtractOcr(activeDocType)}
-                                disabled={extractingOcr === activeDocType}
+                                onClick={() => {
+                                  if (activeDocType === "paspor" && pasporHasEndorsement && pasporPageTab === "hal2") {
+                                    void handleExtractEndorsementOcr();
+                                  } else {
+                                    void handleExtractOcr(activeDocType);
+                                  }
+                                }}
+                                disabled={extractingOcr === activeDocType || extractingEndorsement || deletingDocument}
                               >
                                 <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", extractingOcr === activeDocType && "animate-spin")} />
                                 {extractingOcr === activeDocType ? "Mengekstrak..." : "Ekstrak Ulang"}
@@ -2578,14 +2694,18 @@ function DokumenPageContent() {
 
                                     {/* Field: Nama Lengkap */}
                                     {(() => {
+                                      const passport = uploadDocuments.find((d) => d.jenis === "paspor");
+                                      const usesEndorsementName = activeDocType === "paspor" && Boolean(passport?.endorsementFileUrl);
                                       const hasPassportName = Boolean(
-                                        uploadDocuments.find((d) => d.jenis === "paspor")?.manualData?.namaLengkap ||
-                                        uploadDocuments.find((d) => d.jenis === "paspor")?.ocrData?.namaLengkap ||
+                                        passport?.endorsementName ||
+                                        passport?.manualData?.namaLengkap ||
+                                        passport?.ocrData?.namaLengkap ||
                                         (selectedJamaah?.nomorPaspor && selectedJamaah.nomorPaspor !== "-" && selectedJamaah?.namaLengkap)
                                       );
                                       const passportNamaLengkap =
-                                        uploadDocuments.find((d) => d.jenis === "paspor")?.manualData?.namaLengkap ||
-                                        uploadDocuments.find((d) => d.jenis === "paspor")?.ocrData?.namaLengkap ||
+                                        passport?.endorsementName ||
+                                        passport?.manualData?.namaLengkap ||
+                                        passport?.ocrData?.namaLengkap ||
                                         selectedJamaah?.namaLengkap ||
                                         "";
 
@@ -2603,11 +2723,14 @@ function DokumenPageContent() {
                                           </div>
                                           <Input
                                             value={
-                                              activeDocType === "ktp" && hasPassportName
+                                              usesEndorsementName
+                                                ? (passport?.endorsementName ?? "")
+                                                : activeDocType === "ktp" && hasPassportName
                                                 ? (ocrResults[activeDocType]?.namaLengkap || passportNamaLengkap)
                                                 : (ocrResults[activeDocType]?.namaLengkap || "")
                                             }
                                             onChange={(e) => handleOcrFieldChange(activeDocType, "namaLengkap", e.target.value)}
+                                            readOnly={usesEndorsementName}
                                             disabled={savedOcrDocs[activeDocType] && !editingOcrDocs[activeDocType]}
                                             placeholder="NAMA LENGKAP PADA DOKUMEN"
                                             className="h-8 text-xs font-semibold"

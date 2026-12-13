@@ -7,6 +7,7 @@ import { getStorageAdapter } from "@/server/storage";
 import type { DokumenJenis } from "@/shared/types";
 
 import { dokumenRepo } from "@/server/repositories";
+import { prisma } from "@/server/db/client";
 
 export async function POST(request: NextRequest) {
   const session = await auth();
@@ -22,6 +23,7 @@ export async function POST(request: NextRequest) {
     let mode: string | undefined;
     let forceFresh = false;
     let buffer: Buffer;
+    let endorsementUpload: { fileUrl: string; uploadedAt: Date | null } | undefined;
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await request.formData();
@@ -61,10 +63,21 @@ export async function POST(request: NextRequest) {
       }
       forceFresh = Boolean(body.forceFresh);
 
+      if (mode === "paspor_endorsement_nama") {
+        const doc = dokumenId && jenis === "paspor"
+          ? await prisma.dokumenItem.findUnique({ where: { id: dokumenId } })
+          : null;
+        if (!doc || doc.jenis !== "paspor" || !doc.endorsementFileUrl) {
+          return NextResponse.json({ success: false, message: "Halaman endorsement belum diunggah" }, { status: 400 });
+        }
+        fileUrl = doc.endorsementFileUrl;
+        endorsementUpload = { fileUrl, uploadedAt: doc.uploadedAt };
+      }
+
       // Jika ocrData sudah tersedia dan dokumenId diberikan, langsung simpan ke DB
-      if (dokumenId && body.ocrData) {
-        await dokumenRepo.saveOcrResult(dokumenId, body.ocrData as any);
-        return NextResponse.json({ success: true, data: body.ocrData });
+      if (dokumenId && body.ocrData && !endorsementUpload) {
+        const saved = await dokumenRepo.saveOcrResult(dokumenId, body.ocrData as any);
+        return NextResponse.json({ success: true, data: saved.ocrData });
       }
 
       if (!jenis) {
@@ -82,7 +95,9 @@ export async function POST(request: NextRequest) {
       cleanFileId = cleanFileId.replace(/^https?:\/\/[^\/]+\//, "").replace(/^\//, "");
 
       const storage = getStorageAdapter();
-      buffer = await storage.download(cleanFileId);
+      buffer = fileUrl?.startsWith("data:")
+        ? Buffer.from(fileUrl.slice(fileUrl.indexOf(",") + 1), "base64")
+        : await storage.download(cleanFileId);
     }
 
     // OCR langsung dari buffer — tanpa write/read/delete temp file
@@ -118,8 +133,18 @@ export async function POST(request: NextRequest) {
     }
 
     // Persist OCR result and sync Jamaah & ManifestRow only when dokumenId is provided
-    if (dokumenId) {
-      await dokumenRepo.saveOcrResult(dokumenId, ocrData as any);
+    if (dokumenId && endorsementUpload) {
+      if (typeof ocrData.namaLengkap !== "string" || !ocrData.namaLengkap.trim()) {
+        return NextResponse.json({ success: false, message: "Nama pada halaman endorsement tidak terbaca" }, { status: 422 });
+      }
+      ocrData.namaLengkap = ocrData.namaLengkap.trim().toUpperCase();
+      const saved = await dokumenRepo.saveEndorsementName(dokumenId, endorsementUpload.fileUrl, endorsementUpload.uploadedAt, ocrData.namaLengkap);
+      if (!saved) {
+        return NextResponse.json({ success: false, message: "Unggahan endorsement sudah berubah" }, { status: 409 });
+      }
+    } else if (dokumenId) {
+      const saved = await dokumenRepo.saveOcrResult(dokumenId, ocrData as any);
+      return NextResponse.json({ success: true, data: saved.ocrData });
     }
 
     return NextResponse.json({ success: true, data: ocrData });

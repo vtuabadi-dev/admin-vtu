@@ -7,10 +7,11 @@ import { dokumenRepo } from "@/server/repositories";
 import { checkRateLimit, rateLimitKey, getRateLimitConfig } from "@/server/lib/rate-limit";
 import type { DokumenJenis } from "@/shared/types";
 import { prisma } from "@/server/db/client";
+import { withDocumentUploadLock } from "@/server/repositories/document-upload-lock";
 import { formatStandardDocumentFileName, hasPackageTourLeader } from "@/shared/lib/file-standardization";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-const VALID_DOKUMEN_JENIS: DokumenJenis[] = ["ktp", "kk", "paspor", "akta", "pas_foto", "vaksin"];
+const VALID_DOKUMEN_JENIS: DokumenJenis[] = ["ktp", "kk", "paspor", "akta", "pas_foto", "vaksin", "buku_nikah", "surat_lansia"];
 
 function sanitizeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 128);
@@ -45,6 +46,11 @@ export async function POST(request: NextRequest) {
     const jenisDokumen = rawJenis as DokumenJenis;
     if (!VALID_DOKUMEN_JENIS.includes(jenisDokumen)) {
       return NextResponse.json({ success: false, message: "Jenis dokumen tidak valid" }, { status: 400 });
+    }
+    const passportPage = formData.get("passportPage");
+    const isEndorsement = passportPage === "endorsement";
+    if (passportPage !== null && (!isEndorsement || jenisDokumen !== "paspor")) {
+      return NextResponse.json({ success: false, message: "Halaman endorsement hanya untuk paspor" }, { status: 400 });
     }
 
     if (!/^[a-zA-Z0-9_-]+$/.test(jamaahId) || jamaahId.length > 64) {
@@ -128,39 +134,26 @@ export async function POST(request: NextRequest) {
       else targetFolderId = driveFolders.dokumenLain;
     }
 
-    const storage = getStorageAdapter();
-    const fileId = await storage.upload(formattedFileName, buffer, file.type || "image/jpeg", targetFolderId);
-
-    // Update DB
-    const semuaDokumen = await dokumenRepo.findByJamaah(jamaahId);
-    let dokumenItem = semuaDokumen.find((d: { id: string; jenis: string }) => d.jenis === jenisDokumen);
-    const fileUrl = await storage.getUrl(fileId);
-
-    if (dokumenItem) {
-      const updated = await prisma.dokumenItem.update({
-        where: { id: dokumenItem.id },
-        data: {
-          fileUrl,
-          uploadedAt: new Date(),
-          fileStatus: "valid",
-          status: "processing",
-        },
-      });
-      dokumenItem = dokumenRepo.mapDokumen(updated);
-    } else {
-      const created = await prisma.dokumenItem.create({
-        data: {
-          jamaahId,
-          jenis: jenisDokumen,
-          wajib: true,
-          fileUrl,
-          uploadedAt: new Date(),
-          fileStatus: "valid",
-          status: "processing",
-        },
-      });
-      dokumenItem = dokumenRepo.mapDokumen(created);
+    if (isEndorsement) {
+      formattedFileName = formattedFileName.replace(/\.[^.]+$/, (extension) => `-endorsement${extension}`);
     }
+    const { dokumenItem, fileId, fileUrl } = await withDocumentUploadLock(jamaahId, jenisDokumen, async (tx) => {
+      const storage = getStorageAdapter();
+      const fileId = await storage.upload(formattedFileName, buffer, file.type || "image/jpeg", targetFolderId);
+      const fileUrl = await storage.getUrl(fileId);
+      const existing = await tx.dokumenItem.findFirst({ where: { jamaahId, jenis: jenisDokumen } });
+      const data = {
+        ...(isEndorsement ? { endorsementFileUrl: fileUrl, endorsementName: null } : { fileUrl }),
+        uploadedAt: new Date(),
+        fileStatus: "valid" as const,
+        status: "processing" as const,
+      };
+      const row = existing
+        ? await tx.dokumenItem.update({ where: { id: existing.id }, data })
+        : await tx.dokumenItem.create({ data: { jamaahId, jenis: jenisDokumen, wajib: true, ...data } });
+
+      return { dokumenItem: dokumenRepo.mapDokumen(row), fileId, fileUrl };
+    });
 
     return NextResponse.json({
       success: true,

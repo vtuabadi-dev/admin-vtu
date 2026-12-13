@@ -556,6 +556,8 @@ model DokumenItem {
   wajib         Boolean
   status        StatusDokumen      @default(pending)
   fileUrl       String?
+  endorsementFileUrl String?
+  endorsementName    String?
   catatan       String?
   uploadedAt    DateTime?
   verifiedAt    DateTime?
