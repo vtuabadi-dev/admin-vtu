@@ -71,6 +71,32 @@ export async function apiFetch(url: string, options: RequestInit = {}): Promise<
   return res;
 }
 
+export function getDocumentDriveFileId(reference: string): string | null {
+  const url = new URL(reference, "https://vtu-storage.invalid");
+  let id: string | null = null;
+  if (url.pathname === "/api/storage/download") {
+    id = url.searchParams.get("id");
+  } else if (url.hostname === "drive.google.com") {
+    id = url.searchParams.get("id") ?? url.pathname.match(/^\/file\/d\/([^/]+)/)?.[1] ?? null;
+  } else if (/^[\w-]+$/.test(reference)) {
+    id = reference;
+  }
+  return id && /^[\w-]+$/.test(id) ? id : null;
+}
+
+export async function trashDocumentDriveFile(fileId: string): Promise<void> {
+  try {
+    await apiFetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trashed: true }),
+    });
+  } catch (error) {
+    // A previously removed file must not prevent retrying a partially completed deletion.
+    if (!(error instanceof Error) || !error.message.startsWith("Google Drive API error 404:")) throw error;
+  }
+}
+
 export async function checkStorageQuotaDiagnostics(): Promise<{ totalBytes?: number; usedBytes?: number; userEmail?: string; error?: string }> {
   try {
     const res = await apiFetch(`${DRIVE_API}/about?fields=storageQuota,user`);

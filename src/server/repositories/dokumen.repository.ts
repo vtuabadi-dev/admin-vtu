@@ -1,5 +1,17 @@
 import { prisma } from "@/server/db/client";
 import type { DokumenItem, DokumenJenis, OcrData, StatusDokumen } from "@/shared/types";
+import { withDocumentUploadLock } from "./document-upload-lock";
+
+function applyEndorsementName<T extends { namaLengkap?: string }>(
+  data: T | undefined,
+  doc: { endorsementFileUrl: string | null; endorsementName: string | null },
+) {
+  if (!data || !doc.endorsementFileUrl) return data;
+  const result = { ...data };
+  if (doc.endorsementName) result.namaLengkap = doc.endorsementName;
+  else delete result.namaLengkap;
+  return result;
+}
 
 function mapDokumen(doc: any): DokumenItem {
   return {
@@ -9,6 +21,8 @@ function mapDokumen(doc: any): DokumenItem {
     wajib: doc.wajib,
     status: doc.status as StatusDokumen,
     fileUrl: doc.fileUrl ?? undefined,
+    endorsementFileUrl: doc.endorsementFileUrl ?? undefined,
+    endorsementName: doc.endorsementName ?? undefined,
     ocrData: doc.ocrData as OcrData | undefined,
     catatan: doc.catatan ?? undefined,
     uploadedAt: doc.uploadedAt?.toISOString(),
@@ -40,10 +54,10 @@ async function syncJamaahAndManifestFromDocData(jamaahId: string, data: Record<s
 
   const hasPassportName = Boolean(
     (currentJamaah?.nomorPaspor && currentJamaah.nomorPaspor !== "-") ||
-    currentJamaah?.dokumen?.some((d: any) => d.manualData?.namaLengkap || d.ocrData?.namaLengkap)
+    currentJamaah?.dokumen?.some((d: any) => d.endorsementFileUrl || d.manualData?.namaLengkap || d.ocrData?.namaLengkap)
   );
 
-  const isPassportData = Boolean(data.nomorPaspor || data.tempatTerbitPaspor);
+  const isPassportData = jenis === "paspor" || (!jenis && Boolean(data.nomorPaspor || data.tempatTerbitPaspor));
 
   // Jika dokumen adalah Akta Lahir: hanya masukkan data ke manifest/jamaah apabila data ini belum ada di manifest
   if (jenis === "akta") {
@@ -224,6 +238,8 @@ export const dokumenRepo = {
   },
 
   async saveManualOcrData(id: string, manualData: DokumenItem["manualData"], dataStatus: DokumenItem["dataStatus"] = "manual_edit") {
+    const doc = await prisma.dokumenItem.findUniqueOrThrow({ where: { id } });
+    manualData = applyEndorsementName(manualData, doc);
     const isVerified = dataStatus === "valid" || dataStatus === "manual_edit";
     const row = await prisma.dokumenItem.update({
       where: { id },
@@ -246,14 +262,7 @@ export const dokumenRepo = {
     });
 
     if (doc) {
-      doc = await prisma.dokumenItem.update({
-        where: { id: doc.id },
-        data: {
-          manualData: manualData as any,
-          dataStatus,
-          status: isVerified ? "verified" : "pending",
-        },
-      });
+      return this.saveManualOcrData(doc.id, manualData, dataStatus);
     } else {
       doc = await prisma.dokumenItem.create({
         data: {
@@ -274,6 +283,8 @@ export const dokumenRepo = {
   },
 
   async saveOcrResult(id: string, ocrData: OcrData) {
+    const doc = await prisma.dokumenItem.findUniqueOrThrow({ where: { id } });
+    ocrData = applyEndorsementName(ocrData, doc)!;
     const isValid = ocrData.confidence >= 0.7;
     const row = await prisma.dokumenItem.update({
       where: { id },
@@ -288,6 +299,29 @@ export const dokumenRepo = {
       await syncJamaahAndManifestFromDocData(row.jamaahId, ocrData as Record<string, any>, row.jenis as DokumenJenis);
     }
     return mapDokumen(row);
+  },
+
+  async saveEndorsementName(id: string, expectedFileUrl: string, expectedUploadedAt: Date | null, name: string) {
+    const existing = await prisma.dokumenItem.findUnique({ where: { id } });
+    if (!existing || existing.jenis !== "paspor") return false;
+    return withDocumentUploadLock(existing.jamaahId, existing.jenis, async (tx) => {
+      const doc = await tx.dokumenItem.findUnique({ where: { id } });
+      if (!doc || doc.endorsementFileUrl !== expectedFileUrl || doc.uploadedAt?.getTime() !== expectedUploadedAt?.getTime()) return false;
+      const endorsementName = name.trim().toUpperCase();
+      const source = { endorsementFileUrl: expectedFileUrl, endorsementName };
+      await tx.dokumenItem.update({
+        where: { id },
+        data: {
+          endorsementName,
+          ocrData: applyEndorsementName((doc.ocrData ?? undefined) as OcrData | undefined, source) as any,
+          manualData: applyEndorsementName((doc.manualData ?? undefined) as DokumenItem["manualData"], source) as any,
+        },
+      });
+      return true;
+    }).then(async (saved) => {
+      if (saved) await syncJamaahAndManifestFromDocData(existing.jamaahId, { namaLengkap: name }, "paspor");
+      return saved;
+    });
   },
 
   async incrementOcrRetry(id: string) {

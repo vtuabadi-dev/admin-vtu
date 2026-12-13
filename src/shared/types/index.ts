@@ -206,6 +206,8 @@ export interface RegistrasiFormData {
 // ============================================================
 
 export interface DokumenItem {
+  endorsementFileUrl?: string;
+  endorsementName?: string;
   id: string;
   jamaahId: string;
   jenis: DokumenJenis;
