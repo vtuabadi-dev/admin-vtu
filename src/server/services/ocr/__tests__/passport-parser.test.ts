@@ -13,17 +13,23 @@ describe("Passport Parser Unit Tests", () => {
     it("reconstructs 16-digit NIK from 16-digit MRZ suffix with birth year YY", () => {
       // Muchamad Zamroni: MRZ line 2 last 16 digits: 3573021208000218, Birth: 1992 (YY: 92)
       // 1. 16 digits: 3573021208000218
-      // 2. 8 digits from back (08000218), insert 92 before last 8 digits -> 35730212 + 92 + 08000218 = 357302129208000218 (18 digits)
-      // 3. Remove last 2 digits -> 3573021292080002 (16 digits)
+      // Drop the last two digits, then insert 92 between the first ten and the last four.
       const nik = reconstructNikFromPassportMrz("3573021208000218", "92");
-      expect(nik).toBe("3573021292080002");
+      expect(nik).toBe("3573021208920002");
       expect(nik.length).toBe(16);
     });
 
     it("reconstructs NIK directly from full MRZ line 2", () => {
       const line2 = "X4573266<8IDN9208120M34121013573021208000218";
       const nik = reconstructNikFromPassportMrz(line2, "1992");
-      expect(nik).toBe("3573021292080002");
+      expect(nik).toBe("3573021208920002");
+    });
+
+    it("uses the supplied MRZ example and rejects unreadable characters", () => {
+      const mrz = "X9607704<4IDN7902033M36082123519020302000186";
+      expect(reconstructNikFromPassportMrz(mrz, "1979")).toBe("3519020302790001");
+      expect(reconstructNikFromPassportMrz(mrz.replace(/86$/, "8<"), "1979")).toBe("");
+      expect(reconstructNikFromPassportMrz(mrz)).toBe("");
     });
   });
 
@@ -73,7 +79,7 @@ X4573266<8IDN9208120M34121013573021208000218
       expect(result?.dateOfBirth).toBe("1992-08-12");
       expect(result?.sex).toBe("Laki-laki");
       expect(result?.expiryDate).toBe("2034-12-10");
-      expect(result?.personalNumber).toBe("3573021292080002");
+      expect(result?.personalNumber).toBe("3573021208920002");
     });
 
     it("parses MRZ with standard 10-year validity", () => {
@@ -100,6 +106,15 @@ C1234567<5IDN8505154M35051523271011505850001
   });
 
   describe("parsePassport", () => {
+    it("prioritizes a printed NIK and ignores a generated NIK when its sources are unreadable", () => {
+      const mrz = "X9607704<4IDN7902033M36082123519020302000186";
+      const data = { mrz_line_2: mrz, tanggalLahir: "1979-02-03" };
+      expect(parsePassport("", data).nik).toBe("3519020302790001");
+      expect(parsePassport("", { ...data, nik_tercantum_langsung: "1234567890123456" }).nik)
+        .toBe("1234567890123456");
+      expect(parsePassport("", { ...data, tanggalLahir: "1980-02-03", nik: "1234567890123456" }).nik)
+        .toBe("");
+    });
     it("parses full text matching Indonesian Passport layout (Muchamad Zamroni)", () => {
       const rawText = `
 REPUBLIK INDONESIA
@@ -130,7 +145,7 @@ X4573266<8IDN9208120M34121013573021208000218
       expect(result.tanggalKadaluarsa).toBe("2034-12-10");
       expect(result.tempatLahir).toBe("MALANG");
       expect(result.tanggalLahir).toBe("1992-08-12");
-      expect(result.nik).toBe("3573021292080002");
+      expect(result.nik).toBe("3573021208920002");
       expect(result.confidence).toBeGreaterThan(0.8);
     });
 
@@ -176,7 +191,7 @@ X4573266<8IDN9208120M34121013573021208000218
       expect(result.tanggalKadaluarsa).toBe("2034-12-10");
       expect(result.tempatLahir).toBe("MALANG");
       expect(result.tanggalLahir).toBe("1992-08-12");
-      expect(result.nik).toBe("3573021292080002");
+      expect(result.nik).toBe("3573021208920002");
     });
   });
 });

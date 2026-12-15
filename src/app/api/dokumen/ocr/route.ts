@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { auth } from "@/server/auth";
 import { checkServerPermission } from "@/shared/lib/rbac-utils";
-import { processDocument } from "@/server/services/ocr.service";
+import { getExpectedFields, processDocument } from "@/server/services/ocr.service";
 import { getStorageAdapter } from "@/server/storage";
 import type { DokumenJenis } from "@/shared/types";
 
@@ -80,6 +80,18 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: true, data: saved.ocrData });
       }
 
+      if (dokumenId && jenis === "paspor" && !endorsementUpload) {
+        const passport = await prisma.dokumenItem.findUnique({
+          where: { id: dokumenId },
+          select: { jenis: true, fileUrl: true, endorsementFileUrl: true },
+        });
+        if (!passport?.fileUrl || passport.jenis !== "paspor") {
+          return NextResponse.json({ success: false, message: "Halaman biodata paspor belum diunggah" }, { status: 400 });
+        }
+        fileUrl = passport.fileUrl;
+        if (passport.endorsementFileUrl) mode = "paspor_tanpa_nama";
+      }
+
       if (!jenis) {
         return NextResponse.json({ success: false, message: "jenis is required" }, { status: 400 });
       }
@@ -118,7 +130,12 @@ export async function POST(request: NextRequest) {
     };
 
     // Extract fields from OCR result
+    const passportFields = jenis === "paspor"
+      ? getExpectedFields("paspor").filter((field) => mode !== "paspor_tanpa_nama" || field !== "namaLengkap")
+      : null;
     for (const field of ocrResult.fields) {
+      if (endorsementUpload && field.field !== "namaLengkap") continue;
+      if (passportFields && !passportFields.includes(field.field)) continue;
       if (field.value) {
         try {
           if (typeof field.value === "string" && (field.value.startsWith("[") || field.value.startsWith("{"))) {
@@ -142,6 +159,7 @@ export async function POST(request: NextRequest) {
       if (!saved) {
         return NextResponse.json({ success: false, message: "Unggahan endorsement sudah berubah" }, { status: 409 });
       }
+      return NextResponse.json({ success: true, data: { namaLengkap: ocrData.namaLengkap } });
     } else if (dokumenId) {
       const saved = await dokumenRepo.saveOcrResult(dokumenId, ocrData as any);
       return NextResponse.json({ success: true, data: saved.ocrData });

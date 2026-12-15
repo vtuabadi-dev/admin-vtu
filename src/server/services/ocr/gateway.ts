@@ -53,35 +53,9 @@ export async function process(
     const cached = await lookupCache(imageBuffer, jenis, {
       enabled: true,
       ttlHours: gatewayConfig.cacheTtlHours,
+      scope: jenis === "paspor" ? `passport-v3:${mode ?? "biodata"}` : undefined,
     });
     if (cached) {
-      // Re-hydrate missing fields for paspor if rawText is present
-      if ((jenis === "paspor" || mode?.startsWith("paspor")) && cached.rawText) {
-        const { parsePassport } = await import("./passport-parser");
-        const parsed = parsePassport(cached.rawText);
-        const hasMissingFields = !cached.fields.some((f) => f.field === "nik" && f.value) ||
-                                 !cached.fields.some((f) => f.field === "tempatTerbitPaspor" && f.value) ||
-                                 !cached.fields.some((f) => f.field === "tanggalKadaluarsa" && f.value) ||
-                                 !cached.fields.some((f) => f.field === "tempatLahir" && f.value) ||
-                                 !cached.fields.some((f) => f.field === "tanggalLahir" && f.value);
-
-        if (hasMissingFields) {
-          const expectedFields = [
-            "namaLengkap",
-            "nomorPaspor",
-            "tempatTerbitPaspor",
-            "tanggalTerbitPaspor",
-            "tanggalKadaluarsa",
-            "tempatLahir",
-            "tanggalLahir",
-            "nik",
-          ];
-          cached.fields = expectedFields.map((field) => {
-            const val = (parsed as any)[field] || cached.fields.find((f) => f.field === field)?.value || "";
-            return { field, value: val, confidence: val ? 0.95 : 0 };
-          });
-        }
-      }
       return { ...cached, retryCount, processingTimeMs: Date.now() - startTime };
     }
   }
@@ -263,6 +237,7 @@ async function attemptWithProvider(
         await storeCache(imageBuffer, jenis, result, {
           enabled: true,
           ttlHours: gatewayConfig.cacheTtlHours,
+          scope: jenis === "paspor" ? `passport-v3:${mode ?? "biodata"}` : undefined,
         });
       }
 
