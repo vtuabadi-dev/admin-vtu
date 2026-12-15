@@ -51,6 +51,7 @@ export function hashImage(buffer: Buffer): string {
 export interface CacheConfig {
   enabled: boolean;
   ttlHours: number;
+  scope?: string;
 }
 
 const DEFAULT_TTL_HOURS = 24;
@@ -62,7 +63,9 @@ export async function lookupCache(
 ): Promise<OcrResult | null> {
   if (!config.enabled) return null;
 
-  const hash = hashImage(buffer);
+  const hash = config.scope
+    ? createHash("sha256").update(config.scope).update("\0").update(buffer).digest("hex")
+    : hashImage(buffer);
 
   // L1: in-memory
   const l1Result = getL1(hash);
@@ -97,7 +100,9 @@ export async function storeCache(
   if (!config.enabled) return;
   if (!result.success) return; // Don't cache failures
 
-  const hash = hashImage(buffer);
+  const hash = config.scope
+    ? createHash("sha256").update(config.scope).update("\0").update(buffer).digest("hex")
+    : hashImage(buffer);
   const ttlMs = config.ttlHours * 3600_000;
 
   // L1

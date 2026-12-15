@@ -137,6 +137,10 @@ export async function processDocument(
 
   // ── Legacy env-var path ──
   const provider = await getProvider();
+  if (jenis === "paspor" && provider.name === "Google AI Studio OCR") {
+    const { googleAiStudioAdapter } = await import("./ocr/adapters/google-ai-studio.adapter");
+    return googleAiStudioAdapter.recognize(imageBuffer, jenis, { apiKey: "", mode }, retryCount);
+  }
   return provider.recognize(imageBuffer, jenis, retryCount);
 }
 

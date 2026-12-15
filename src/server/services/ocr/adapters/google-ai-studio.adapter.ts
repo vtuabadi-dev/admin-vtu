@@ -75,15 +75,7 @@ function extractField(text: string, field: string): string {
  * Mengambil data dokumen TANPA nama — nama diambil dari halaman endorsement.
  */
 function getPromptPasporTanpaNama(): string {
-  return `Analisis gambar Paspor Indonesia ini. JANGAN masukkan nama pemegang paspor.
-Ekstrak HANYA data berikut dalam format JSON valid (tanpa markdown wrapper):
-{
-  "nomorPaspor": "Nomor paspor pada kanan atas (contoh: X4573266)",
-  "tempatTerbitPaspor": "Kota penerbitan paspor di PALING BAWAH SEBELAH KANAN pada 'KANTOR YANG MENGELUARKAN / ISSUING OFFICE' atau 'ISSUING AUTHORITY' (contoh: MALANG) — BUKAN tempat lahir",
-  "tanggalKadaluarsa": "Tanggal habis masa berlaku TEPAT DI ATAS kota penerbitan pada 'TGL. HABIS BERLAKU / DATE OF EXPIRY' atau dari baris MRZ, format YYYY-MM-DD (contoh: 2034-12-10)",
-  "tanggalTerbitPaspor": "Tanggal penerbitan DI SEBELAH KIRI tanggal kadaluarsa pada 'TGL. PENGELUARAN / DATE OF ISSUE', format YYYY-MM-DD (contoh: 2024-12-10)",
-  "rawText": "Teks mentah paspor termasuk 2 baris MRZ di bagian bawah"
-}`;
+  return "Ekstrak hanya halaman biodata paspor Indonesia. Abaikan nama, yang dibaca terpisah dari halaman endorsement.";
 }
 
 /**
@@ -93,10 +85,12 @@ Ekstrak HANYA data berikut dalam format JSON valid (tanpa markdown wrapper):
 function getPromptPasporEndorsementNama(): string {
   return `Ini adalah halaman endorsement (halaman kedua) paspor Indonesia.
 Halaman ini berisi perubahan atau penambahan nama pemegang paspor.
-Ekstrak HANYA nama lengkap yang tercantum dalam format JSON valid (tanpa markdown wrapper):
+Ambil hanya nama lengkap pemegang paspor yang berlaku setelah perubahan atau penambahan nama.
+Abaikan nama lama, nama pejabat, tanda tangan, dan semua data selain nama endorsement.
+Jika nama yang berlaku tidak terbaca, kembalikan null. Jangan menebak.
+Kembalikan JSON valid tanpa markdown:
 {
-  "namaLengkap": "Nama lengkap sesuai endorsement yang tertera di halaman ini",
-  "rawText": "Teks mentah halaman endorsement"
+  "namaLengkap": "Nama lengkap setelah endorsement"
 }`;
 }
 
@@ -120,7 +114,7 @@ function getPromptForMode(jenis: DokumenJenis, mode?: string): string {
 /** Fields yang diekstrak berdasarkan mode */
 function getFieldsForMode(jenis: DokumenJenis, mode?: string): string[] {
   if (mode === "paspor_tanpa_nama") {
-    return ["nomorPaspor", "tempatTerbitPaspor", "tanggalTerbitPaspor", "tanggalKadaluarsa"];
+    return getExpectedFields("paspor").filter((field) => field !== "namaLengkap");
   }
   if (mode === "paspor_endorsement_nama") {
     return ["namaLengkap"];
@@ -180,7 +174,7 @@ function getPromptForJenis(jenis: DokumenJenis): string {
 5. "tanggalTerbitPaspor": Tanggal penerbitan paspor yang terletak DI SEBELAH KIRI tanggal kadaluarsa pada kolom 'TGL. PENGELUARAN / DATE OF ISSUE', format YYYY-MM-DD (contoh: 2024-12-10).
 6. "tempatLahir": Tempat lahir pada 'TEMPAT LAHIR / PLACE OF BIRTH' (contoh: MALANG)
 7. "tanggalLahir": Tanggal lahir pada 'TGL. LAHIR / DATE OF BIRTH', format YYYY-MM-DD (contoh: 1992-08-12)
-8. "nik": NIK 16 digit yang direkonstruksi dari 16 digit paling belakang MRZ line 2 disisipkan YY tahun kelahiran (contoh: 3573021208920002)
+8. "nik_tercantum_langsung": NIK 16 digit hanya jika tercetak langsung pada biodata.
 9. "rawText": Teks mentah lengkap termasuk persis 2 baris teks kode MRZ di bagian bawah paspor
 
 Ekstrak seluruh data di atas dalam format JSON valid (tanpa markdown wrapper):
@@ -192,7 +186,8 @@ Ekstrak seluruh data di atas dalam format JSON valid (tanpa markdown wrapper):
   "tanggalKadaluarsa": "YYYY-MM-DD",
   "tempatLahir": "...",
   "tanggalLahir": "YYYY-MM-DD",
-  "nik": "...",
+  "nik_tercantum_langsung": null,
+  "mrz_line_2": "...",
   "rawText": "..."
 }`;
     case "ktp":
@@ -251,7 +246,37 @@ Ekstrak seluruh data di atas dalam format JSON valid (tanpa markdown wrapper):
   }
 }
 
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenerativeAI, SchemaType } from "@google/generative-ai";
+
+const passportFields = {
+  namaLengkap: "Nama pemegang pada halaman biodata, huruf kapital.",
+  nomorPaspor: "Nomor paspor alfanumerik.",
+  tempatTerbitPaspor: "Kota kantor penerbit pada Issuing Office atau Issuing Authority, huruf kapital.",
+  tanggalTerbitPaspor: "Tanggal penerbitan dalam format YYYY-MM-DD.",
+  tanggalKadaluarsa: "Tanggal habis berlaku dalam format YYYY-MM-DD.",
+  tempatLahir: "Tempat lahir pada biodata, huruf kapital.",
+  tanggalLahir: "Tanggal lahir dalam format YYYY-MM-DD.",
+  jenisKelamin: "L untuk L/M atau P untuk P/F.",
+  kewarganegaraan: "Kewarganegaraan pada biodata.",
+  mrz_line_2: "Salin persis seluruh baris kedua MRZ tanpa spasi. Pertahankan < dan semua digit akhir.",
+  nik_tercantum_langsung: "NIK 16 digit jika dicetak langsung pada biodata. Null bila tidak tercetak. Jangan menghitung NIK.",
+  rawText: "Teks halaman biodata, termasuk kedua baris MRZ pada baris terpisah.",
+};
+
+function getPassportResponseSchema(mode?: string) {
+  const fields = mode === "paspor_endorsement_nama"
+    ? { namaLengkap: "Nama lengkap yang berlaku setelah endorsement, huruf kapital." }
+    : passportFields;
+  const entries = Object.entries(fields).filter(([key]) => mode !== "paspor_tanpa_nama" || key !== "namaLengkap");
+  return {
+    type: SchemaType.OBJECT as const,
+    properties: Object.fromEntries(entries.map(([key, description]) => [
+      key,
+      { type: SchemaType.STRING as const, description, nullable: true },
+    ])),
+    required: entries.map(([key]) => key),
+  };
+}
 
 async function getAllAvailableApiKeys(primaryKey?: string): Promise<string[]> {
   const keys: string[] = [];
@@ -330,7 +355,9 @@ export const googleAiStudioAdapter: OcrAdapter = {
 
     const candidateModels = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-latest", "gemini-pro-latest"];
     const mode = config.mode;
-    const promptText = getPromptForMode(jenis, mode);
+    const promptText = jenis === "paspor"
+      ? `${getPromptForMode(jenis, mode)}\nGunakan skema JSON yang diberikan. Isi null jika tidak tercetak atau tidak terbaca. Jangan menebak atau menghitung NIK.`
+      : getPromptForMode(jenis, mode);
 
     let lastError: any = null;
 
@@ -350,6 +377,7 @@ export const googleAiStudioAdapter: OcrAdapter = {
             model: modelName,
             generationConfig: {
               responseMimeType: "application/json",
+              responseSchema: jenis === "paspor" ? getPassportResponseSchema(mode) : undefined,
             },
           });
 
@@ -378,8 +406,9 @@ export const googleAiStudioAdapter: OcrAdapter = {
 
           // Jika paspor, gunakan parser paspor untuk normalisasi tanggal, MRZ, dan resolusi alias key
           let passportParsed: ReturnType<typeof parsePassport> | null = null;
-          if (jenis === "paspor" || mode?.startsWith("paspor")) {
-            passportParsed = parsePassport(fullText, parsedJson);
+          if (jenis === "paspor" && mode !== "paspor_endorsement_nama") {
+            const passportText = typeof parsedJson?.rawText === "string" ? parsedJson.rawText : fullText;
+            passportParsed = parsePassport(passportText, parsedJson);
           }
 
           // Jika KTP, gunakan parser KTP untuk auto-assembly alamatLengkap dan normalisasi
@@ -390,6 +419,10 @@ export const googleAiStudioAdapter: OcrAdapter = {
 
           const expectedFields = getFieldsForMode(jenis, mode);
           const fields = expectedFields.map((field) => {
+            if (mode === "paspor_endorsement_nama") {
+              const value = typeof parsedJson?.namaLengkap === "string" ? parsedJson.namaLengkap.trim() : "";
+              return { field, value, confidence: value ? 0.95 : 0 };
+            }
             let value = "";
             if (passportParsed && field in passportParsed) {
               value = String((passportParsed as any)[field] || "").trim();
@@ -402,7 +435,7 @@ export const googleAiStudioAdapter: OcrAdapter = {
               if (field === "kota") value = ktpParsed.kotaKabupaten || ktpParsed.kota || "";
               else if (field === "alamat") value = ktpParsed.alamatJalan || "";
             }
-            if (!value) {
+            if (!value && !(jenis === "paspor" && field === "nik")) {
               value = extractField(fullText, field);
             }
             return { field, value, confidence: value ? 0.95 : 0 };
@@ -415,7 +448,7 @@ export const googleAiStudioAdapter: OcrAdapter = {
           return {
             success: true,
             fields,
-            rawText: fullText,
+            rawText: passportParsed && typeof parsedJson?.rawText === "string" ? parsedJson.rawText : fullText,
             overallConfidence: 0.95,
             processingTimeMs: Date.now() - start,
             retryCount,

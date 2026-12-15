@@ -1301,7 +1301,7 @@ function DokumenPageContent() {
           dokumenId: doc.id,
           fileUrl: doc.fileUrl,
           jenis,
-          mode,
+          mode: mode ?? (jenis === "paspor" && pasporHasEndorsement ? "paspor_tanpa_nama" : undefined),
           forceFresh: !overrideDoc, // User manual click "Ekstrak Ulang" always forces fresh OCR
         }),
       });
