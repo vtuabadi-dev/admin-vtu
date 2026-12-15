@@ -23,6 +23,7 @@ import {
   UploadCloud,
   ExternalLink,
   Trash2,
+  Archive,
 } from "lucide-react";
 import { Card, CardContent } from "@/shared/components/ui/Card";
 import { StatusBadge, Badge } from "@/shared/components/ui/Badge";
@@ -49,6 +50,29 @@ import { autoProcessPasFoto } from "@/shared/lib/pas-foto-utils";
 import { compressOcrDocument } from "@/shared/lib/ocr-image-compressor";
 import { useSession } from "@/shared/hooks/use-session";
 import { hasModulePermission } from "@/shared/lib/rbac-utils";
+import {
+  partitionDocumentPackages,
+  filterArchivePackages,
+  getArchivePackageStatus,
+  mergeJamaahById,
+  type ArchivePackageFilter,
+} from "@/shared/lib/document-archive-utils";
+
+function formatPackageSelectOption(k: any, includeArchiveLifecycle = false) {
+  const nama = k.namaPaket || k.paketUmroh?.namaPaket || "Paket Keberangkatan";
+  const tgl = k.tanggalBerangkat ? formatDate(k.tanggalBerangkat) : "";
+  const maskapai = k.maskapai ? `(${k.maskapai})` : "";
+  const sPointLabel = typeof k.startingPoint === "string"
+    ? k.startingPoint
+    : (k.startingPoint?.name || k.startingPoint?.namaKota || k.startingPoint?.code || "");
+  const sPoint = sPointLabel ? `• ${sPointLabel}` : "";
+  const lifecycleTag = includeArchiveLifecycle ? `[${getArchivePackageStatus(k).label}]` : "";
+  return {
+    value: k.id,
+    label: nama,
+    sublabel: [lifecycleTag, tgl, maskapai, sPoint].filter(Boolean).join(" "),
+  };
+}
 
 // ============================================================
 // CONSTANTS
@@ -263,6 +287,7 @@ function DokumenPageContent() {
   const storeIsLoaded = useOperationalStore((s) => s.isLoaded);
 
   const [activeTab, setActiveTab] = useState("rekap");
+  const [lastMatrixTab, setLastMatrixTab] = useState<"rekap" | "arsip">("rekap");
   const [loading, setLoading] = useState(!storeIsLoaded && storeKbrList.length === 0);
 
   // Shared data - initialized from store if available for 0ms instant display
@@ -282,13 +307,37 @@ function DokumenPageContent() {
     return groupMap;
   });
 
-  // --- Rekap Tab State ---
-  const [selectedPackage, setSelectedPackage] = useState(storeKbrList?.[0]?.id ?? "");
+  // Partition packages: Upcoming -> Rekap Dokumen, Sedang Berangkat & Sudah Pulang -> Arsip Dokumen
+  const packagePartition = useMemo(
+    () => partitionDocumentPackages(keberangkatanList),
+    [keberangkatanList]
+  );
+
+  // --- Rekap & Arsip Tab State ---
+  const [selectedPackage, setSelectedPackage] = useState(
+    () => partitionDocumentPackages(storeKbrList).upcoming[0]?.id ?? ""
+  );
   const [statusFilter, setStatusFilter] = useState("");
+  const [archiveLifecycleFilter, setArchiveLifecycleFilter] = useState<ArchivePackageFilter>("all");
+  const filteredArchivePackages = useMemo(
+    () => filterArchivePackages(packagePartition, archiveLifecycleFilter),
+    [packagePartition, archiveLifecycleFilter]
+  );
+  const [selectedArchivePackage, setSelectedArchivePackage] = useState(
+    () => partitionDocumentPackages(storeKbrList).archive[0]?.id ?? ""
+  );
+  const [archiveStatusFilter, setArchiveStatusFilter] = useState("");
   const [completionMatrix, setCompletionMatrix] = useState<any[]>([]);
   const [matrixLoading, setMatrixLoading] = useState(false);
   const [zipLoading, setZipLoading] = useState<string | null>(null);
   const [showReminderModal, setShowReminderModal] = useState(false);
+
+  const isArchiveMatrix = activeTab === "arsip" || (activeTab !== "rekap" && lastMatrixTab === "arsip");
+  const activeMatrixPackageId = isArchiveMatrix ? selectedArchivePackage : selectedPackage;
+  const activeMatrixPackage = useMemo(
+    () => keberangkatanList.find((k) => k.id === activeMatrixPackageId),
+    [keberangkatanList, activeMatrixPackageId]
+  );
 
   // --- Review Tab State ---
   const [reviewFilter, setReviewFilter] = useState("");
@@ -354,9 +403,44 @@ function DokumenPageContent() {
   useEffect(() => {
     if (storeKbrList && storeKbrList.length > 0 && keberangkatanList.length === 0) {
       setKeberangkatanList(storeKbrList);
-      if (!selectedPackage && storeKbrList[0]?.id) setSelectedPackage(storeKbrList[0].id);
     }
-  }, [storeKbrList, keberangkatanList.length, selectedPackage]);
+  }, [storeKbrList, keberangkatanList.length]);
+
+  useEffect(() => {
+    if (!storeGroupList || storeGroupList.length === 0) return;
+    const groupMap: Record<string, { namaGroup: string; kodeRegistrasi: string; paketId: string; ketuaGroupId?: string; createdAt?: string; updatedAt?: string }> = {};
+    storeGroupList.forEach((g: any) => {
+      groupMap[g.id] = {
+        namaGroup: g.namaGroup,
+        kodeRegistrasi: g.kodeRegistrasi,
+        paketId: g.paketKeberangkatanId,
+        ketuaGroupId: g.ketuaGroupId,
+        createdAt: g.createdAt,
+        updatedAt: g.updatedAt,
+      };
+    });
+    setGroups(groupMap);
+  }, [storeGroupList]);
+
+  useEffect(() => {
+    if (packagePartition.upcoming.length === 0) {
+      if (selectedPackage) setSelectedPackage("");
+      return;
+    }
+    if (!selectedPackage || !packagePartition.upcoming.some((k) => k.id === selectedPackage)) {
+      setSelectedPackage(packagePartition.upcoming[0]?.id ?? "");
+    }
+  }, [packagePartition.upcoming, selectedPackage]);
+
+  useEffect(() => {
+    if (filteredArchivePackages.length === 0) {
+      if (selectedArchivePackage) setSelectedArchivePackage("");
+      return;
+    }
+    if (!selectedArchivePackage || !filteredArchivePackages.some((k) => k.id === selectedArchivePackage)) {
+      setSelectedArchivePackage(filteredArchivePackages[0]?.id ?? "");
+    }
+  }, [filteredArchivePackages, selectedArchivePackage]);
 
   // Load initial data ONLY IF store is not loaded yet
   useEffect(() => {
@@ -376,26 +460,11 @@ function DokumenPageContent() {
           const kbrList = json.data ?? [];
           setKeberangkatanList(kbrList);
           setStoreKbrList(kbrList);
-          if (kbrList.length > 0 && !selectedPackage && kbrList[0]?.id) {
-            setSelectedPackage(kbrList[0].id);
-          }
         }
         if (groupsRes.ok) {
           const json = await groupsRes.json();
           const groupList = json.data ?? [];
           setStoreGroupList(groupList);
-          const groupMap: Record<string, { namaGroup: string; kodeRegistrasi: string; paketId: string; ketuaGroupId?: string; createdAt?: string; updatedAt?: string }> = {};
-          groupList.forEach((g: any) => {
-            groupMap[g.id] = {
-              namaGroup: g.namaGroup,
-              kodeRegistrasi: g.kodeRegistrasi,
-              paketId: g.paketKeberangkatanId,
-              ketuaGroupId: g.ketuaGroupId,
-              createdAt: g.createdAt,
-              updatedAt: g.updatedAt,
-            };
-          });
-          setGroups(groupMap);
         }
       } catch { /* graceful */ }
       setLoading(false);
@@ -476,39 +545,52 @@ function DokumenPageContent() {
     });
   }, []);
 
-  // Re-sync matrix whenever storeJamaah, selectedPackage, or groups change
+  // Re-sync matrix whenever storeJamaah, activeMatrixPackageId, or groups change
   useEffect(() => {
-    if (!selectedPackage) return;
+    if (!activeMatrixPackageId) {
+      setCompletionMatrix([]);
+      setMatrixLoading(false);
+      return;
+    }
 
     if (storeJamaah && storeJamaah.length > 0) {
-      const matrix = buildMatrixFromJamaah(storeJamaah, selectedPackage, groups);
+      const matrix = buildMatrixFromJamaah(storeJamaah, activeMatrixPackageId, groups);
       setCompletionMatrix(matrix);
       setMatrixLoading(false);
     }
-  }, [selectedPackage, storeJamaah, groups, buildMatrixFromJamaah]);
+  }, [activeMatrixPackageId, storeJamaah, groups, buildMatrixFromJamaah]);
 
-  // Load completion matrix initially and on tab change (background refresh)
+  // Load completion matrix for active Rekap or Arsip package
   useEffect(() => {
-    if (!selectedPackage) return;
+    if (activeTab !== "rekap" && activeTab !== "arsip") return;
+    if (!activeMatrixPackageId) {
+      setCompletionMatrix([]);
+      setMatrixLoading(false);
+      return;
+    }
 
+    let cancelled = false;
     async function load() {
-      if (!storeJamaah || storeJamaah.length === 0) {
+      const hasPkgInStore = (storeJamaah ?? []).some((j: any) => groups[j.groupId]?.paketId === activeMatrixPackageId);
+      if (!hasPkgInStore) {
         setMatrixLoading(true);
       }
       try {
-        const res = await fetch(`/api/jamaah?groupId=&limit=200`);
-        if (res.ok) {
+        const res = await fetch(`/api/jamaah?keberangkatanId=${encodeURIComponent(activeMatrixPackageId)}`);
+        if (res.ok && !cancelled) {
           const json = await res.json();
-          const allJamaah = json.data ?? [];
-          setStoreJamaah(allJamaah);
-          const matrix = buildMatrixFromJamaah(allJamaah, selectedPackage, groups);
-          setCompletionMatrix(matrix);
+          const pkgJamaah = json.data ?? [];
+          const currentStore = useOperationalStore.getState().jamaahList ?? storeJamaah ?? [];
+          const merged = mergeJamaahById(currentStore, pkgJamaah);
+          setStoreJamaah(merged);
+          setCompletionMatrix(buildMatrixFromJamaah(merged, activeMatrixPackageId, groups));
         }
       } catch { /* graceful */ }
-      setMatrixLoading(false);
+      if (!cancelled) setMatrixLoading(false);
     }
     load();
-  }, [selectedPackage, activeTab, groups, buildMatrixFromJamaah, setStoreJamaah]);
+    return () => { cancelled = true; };
+  }, [activeMatrixPackageId, activeTab, groups, buildMatrixFromJamaah, setStoreJamaah]);
 
   // Load review queue
   const loadReviewQueue = useCallback(async (_filter?: string) => {
@@ -548,33 +630,27 @@ function DokumenPageContent() {
     setChangesSaved(false);
   }, [selectedReview]);
 
-  // --- Rekap: Filtered matrix ---
+  // --- Rekap & Arsip: Filtered matrix ---
+  const activeStatusFilter = activeTab === "arsip" ? archiveStatusFilter : statusFilter;
   const filteredMatrix = useMemo(() => {
-    if (!statusFilter) return completionMatrix;
-    if (statusFilter === "lengkap") return completionMatrix.filter((r) => r.allMandatoryComplete);
-    if (statusFilter === "belum_lengkap") return completionMatrix.filter((r) => !r.allMandatoryComplete);
+    if (!activeStatusFilter) return completionMatrix;
+    if (activeStatusFilter === "lengkap") return completionMatrix.filter((r) => r.allMandatoryComplete);
+    if (activeStatusFilter === "belum_lengkap") return completionMatrix.filter((r) => !r.allMandatoryComplete);
     return completionMatrix;
-  }, [completionMatrix, statusFilter]);
+  }, [completionMatrix, activeStatusFilter]);
 
-  // --- Rekap: Package Searchable Options ---
-  const packageOptions = useMemo(() => {
-    return keberangkatanList.map((k: any) => {
-      const nama = k.namaPaket || k.paketUmroh?.namaPaket || "Paket Keberangkatan";
-      const tgl = k.tanggalBerangkat ? formatDate(k.tanggalBerangkat) : "";
-      const maskapai = k.maskapai ? `(${k.maskapai})` : "";
-      const sPointLabel = typeof k.startingPoint === "string"
-        ? k.startingPoint
-        : (k.startingPoint?.name || k.startingPoint?.namaKota || k.startingPoint?.code || "");
-      const sPoint = sPointLabel ? `• ${sPointLabel}` : "";
-      return {
-        value: k.id,
-        label: nama,
-        sublabel: [tgl, maskapai, sPoint].filter(Boolean).join(" "),
-      };
-    });
-  }, [keberangkatanList]);
+  // --- Rekap & Arsip: Package Searchable Options ---
+  const packageOptions = useMemo(
+    () => packagePartition.upcoming.map((k) => formatPackageSelectOption(k, false)),
+    [packagePartition.upcoming]
+  );
 
-  // --- Rekap: Stats ---
+  const archivePackageOptions = useMemo(
+    () => filteredArchivePackages.map((k) => formatPackageSelectOption(k, true)),
+    [filteredArchivePackages]
+  );
+
+  // --- Rekap & Arsip: Stats ---
   const matrixStats = useMemo(() => {
     const total = completionMatrix.length;
     const lengkap = completionMatrix.filter((r) => r.allMandatoryComplete).length;
@@ -582,19 +658,19 @@ function DokumenPageContent() {
     return { total, lengkap, belum };
   }, [completionMatrix]);
 
-  // --- Rekap: Reminder text ---
+  // --- Rekap & Arsip: Reminder text ---
   const reminderCount = matrixStats.belum;
 
   // --- ZIP Download ---
   async function handleZipDownload(docJenis?: string) {
-    if (!selectedPackage) return;
+    if (!activeMatrixPackageId) return;
     const key = docJenis ?? "semua";
     setZipLoading(key);
     try {
       const res = await fetch("/api/exports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ exportType: "dokumen", format: "csv", packageId: selectedPackage, filters: docJenis ? { jenis: docJenis } : undefined }),
+        body: JSON.stringify({ exportType: "dokumen", format: "csv", packageId: activeMatrixPackageId, filters: docJenis ? { jenis: docJenis } : undefined }),
       });
       if (res.ok) {
         const json = await res.json();
@@ -924,6 +1000,9 @@ function DokumenPageContent() {
 
     if (tabParam === "upload" || kodeParam) {
       setActiveTab("upload");
+    } else if (tabParam === "arsip" || tabParam === "review" || tabParam === "rekap") {
+      if (tabParam === "arsip" || tabParam === "rekap") setLastMatrixTab(tabParam);
+      setActiveTab(tabParam);
     }
 
     if (kodeParam) {
@@ -1056,8 +1135,8 @@ function DokumenPageContent() {
           return j;
         });
         setStoreJamaah(updated);
-        if (selectedPackage) {
-          setCompletionMatrix(buildMatrixFromJamaah(updated, selectedPackage, groups));
+        if (activeMatrixPackageId) {
+          setCompletionMatrix(buildMatrixFromJamaah(updated, activeMatrixPackageId, groups));
         }
       }
 
@@ -1176,8 +1255,8 @@ function DokumenPageContent() {
           return j;
         });
         setStoreJamaah(updated);
-        if (selectedPackage) {
-          setCompletionMatrix(buildMatrixFromJamaah(updated, selectedPackage, groups));
+        if (activeMatrixPackageId) {
+          setCompletionMatrix(buildMatrixFromJamaah(updated, activeMatrixPackageId, groups));
         }
       }
 
@@ -1276,8 +1355,8 @@ function DokumenPageContent() {
           return j;
         });
         setStoreJamaah(updated);
-        if (selectedPackage) {
-          setCompletionMatrix(buildMatrixFromJamaah(updated, selectedPackage, groups));
+        if (activeMatrixPackageId) {
+          setCompletionMatrix(buildMatrixFromJamaah(updated, activeMatrixPackageId, groups));
         }
       }
     } catch (err) {
@@ -1557,7 +1636,7 @@ function DokumenPageContent() {
         ? { ...member, dokumen: member.dokumen?.filter((item) => item.jenis !== jenis) }
         : member);
       setStoreJamaah(updated);
-      if (selectedPackage) setCompletionMatrix(buildMatrixFromJamaah(updated, selectedPackage, groups));
+      if (activeMatrixPackageId) setCompletionMatrix(buildMatrixFromJamaah(updated, activeMatrixPackageId, groups));
     } catch (error) {
       alert((error as Error).message);
     } finally {
@@ -1675,28 +1754,84 @@ function DokumenPageContent() {
       <Tabs
         tabs={[
           { value: "rekap", label: "Rekap Dokumen" },
+          { value: "arsip", label: "Arsip Dokumen", count: packagePartition.archive.length },
           { value: "review", label: "Review Dokumen", count: reviewCounts.semua },
           { value: "upload", label: "Upload Dokumen" },
         ]}
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(val) => {
+          if (val === "rekap" || val === "arsip") {
+            setLastMatrixTab(val);
+          }
+          setActiveTab(val);
+        }}
       >
         {() => (
           <>
             {/* ================================================================ */}
-            {/* TAB: REKAP DOKUMEN                                                */}
+            {/* TAB: REKAP DOKUMEN & ARSIP DOKUMEN                               */}
             {/* ================================================================ */}
-            {activeTab === "rekap" && (
+            {(activeTab === "rekap" || activeTab === "arsip") && (
               <div className="space-y-4">
+                {activeTab === "arsip" && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mr-1">
+                        <Archive className="h-3.5 w-3.5" />
+                        Status Paket:
+                      </span>
+                      {(
+                        [
+                          { value: "all", label: "Semua Arsip", count: packagePartition.archive.length },
+                          { value: "in_progress", label: "Sedang Berangkat", count: packagePartition.inProgress.length },
+                          { value: "returned", label: "Sudah Pulang", count: packagePartition.returned.length },
+                        ] as const
+                      ).map((pill) => (
+                        <Button
+                          key={pill.value}
+                          size="sm"
+                          variant={archiveLifecycleFilter === pill.value ? "default" : "outline"}
+                          className="h-7 text-xs"
+                          onClick={() => setArchiveLifecycleFilter(pill.value)}
+                        >
+                          {pill.label}
+                          <span className="ml-1 text-[10px] opacity-75">({pill.count})</span>
+                        </Button>
+                      ))}
+                    </div>
+                    {activeMatrixPackage && (() => {
+                      const archiveStatus = getArchivePackageStatus(activeMatrixPackage);
+                      return (
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <Badge variant={archiveStatus.status === "in_progress" ? "info" : "muted"} size="sm">
+                            {archiveStatus.label}
+                          </Badge>
+                          <span>
+                            {activeMatrixPackage.tanggalBerangkat ? formatDateShort(activeMatrixPackage.tanggalBerangkat) : "-"}
+                            {" - "}
+                            {activeMatrixPackage.tanggalPulang ? formatDateShort(activeMatrixPackage.tanggalPulang) : "-"}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
                 {/* Package filter + actions */}
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="w-80 sm:w-96">
                     <SearchableSelect
-                      options={packageOptions}
-                      placeholder="Pilih Paket Keberangkatan"
+                      options={activeTab === "arsip" ? archivePackageOptions : packageOptions}
+                      placeholder={activeTab === "arsip" ? "Pilih Paket Arsip / Berangkat" : "Pilih Paket Keberangkatan"}
                       searchPlaceholder="Cari nama paket, kode, tanggal..."
-                      value={selectedPackage}
-                      onChange={(val) => setSelectedPackage(val)}
+                      value={activeMatrixPackageId}
+                      onChange={(val) => {
+                        if (activeTab === "arsip") {
+                          setSelectedArchivePackage(val);
+                        } else {
+                          setSelectedPackage(val);
+                        }
+                      }}
                       size="sm"
                     />
                   </div>
@@ -1708,15 +1843,21 @@ function DokumenPageContent() {
                         { value: "belum_lengkap", label: "Belum Lengkap" },
                       ]}
                       placeholder="Semua Status"
-                      value={statusFilter}
-                      onChange={(e) => setStatusFilter(e.target.value)}
+                      value={activeStatusFilter}
+                      onChange={(e) => {
+                        if (activeTab === "arsip") {
+                          setArchiveStatusFilter(e.target.value);
+                        } else {
+                          setStatusFilter(e.target.value);
+                        }
+                      }}
                     />
                   </div>
                   <div className="flex items-center gap-1.5 ml-auto">
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={!selectedPackage || zipLoading === "semua"}
+                      disabled={!activeMatrixPackageId || zipLoading === "semua"}
                       onClick={() => handleZipDownload()}
                     >
                       <Download className="mr-1 h-3.5 w-3.5" />
@@ -1725,7 +1866,7 @@ function DokumenPageContent() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={!selectedPackage || zipLoading === "paspor"}
+                      disabled={!activeMatrixPackageId || zipLoading === "paspor"}
                       onClick={() => handleZipDownload("paspor")}
                     >
                       <Download className="mr-1 h-3.5 w-3.5" />
@@ -1787,6 +1928,15 @@ function DokumenPageContent() {
                       <div className="flex items-center justify-center py-20">
                         <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" />
                         <span className="ml-2 text-sm text-muted-foreground">Memuat data...</span>
+                      </div>
+                    ) : (activeTab === "arsip" ? archivePackageOptions : packageOptions).length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+                        <FileText className="h-10 w-10 mb-2" />
+                        <p className="text-sm">
+                          {activeTab === "arsip"
+                            ? "Belum ada paket yang sedang berangkat atau sudah pulang"
+                            : "Belum ada paket akan berangkat"}
+                        </p>
                       </div>
                     ) : filteredMatrix.length === 0 ? (
                       <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
