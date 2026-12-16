@@ -7,8 +7,6 @@ import {
   saveStoredExpenses,
 } from './utils/storage';
 import { getDeadlineNotifications } from './utils/formatters';
-import { exportExpensesToPDF } from './utils/pdfExporter';
-import { exportExpensesToExcel } from './utils/excelExporter';
 
 // Components
 import { Header } from './components/Header';
@@ -79,15 +77,15 @@ export default function App() {
     } catch (err) {
       console.error('Gagal menyinkronkan data keberangkatan:', err);
       setGroups(loadStoredGroups());
-    }
-    setExpenses(loadStoredExpenses());
-    setTimeout(() => {
+    } finally {
       setIsRefreshing(false);
-    }, 400);
+    }
   }, []);
 
   // Load state on mount (sync with active Paket Umroh Keberangkatan API)
   useEffect(() => {
+    setGroups(loadStoredGroups());
+    setExpenses(loadStoredExpenses());
     handleRefreshData();
   }, [handleRefreshData]);
 
@@ -167,6 +165,20 @@ export default function App() {
     setActiveTab('expenses');
   };
 
+  const handleExportPDF = async (records: ExpenseRecord[], title?: string) => {
+    const { exportExpensesToPDF } = await import('./utils/pdfExporter');
+    if (title === undefined) {
+      exportExpensesToPDF(records, groups);
+    } else {
+      exportExpensesToPDF(records, groups, 'LAPORAN REKAPITULASI PENGELUARAN TRAVEL UMROH', title);
+    }
+  };
+
+  const handleExportExcel = async (records: ExpenseRecord[]) => {
+    const { exportExpensesToExcel } = await import('./utils/excelExporter');
+    exportExpensesToExcel(records, groups);
+  };
+
   return (
     <div className="space-y-6 font-sans">
       {/* Header */}
@@ -175,8 +187,8 @@ export default function App() {
         setActiveTab={setActiveTab}
         notifications={notifications}
         onOpenNewExpense={() => handleOpenNewExpense()}
-        onExportPDF={() => exportExpensesToPDF(expenses, groups)}
-        onExportExcel={() => exportExpensesToExcel(expenses, groups)}
+        onExportPDF={() => handleExportPDF(expenses)}
+        onExportExcel={() => handleExportExcel(expenses)}
         onRefreshData={handleRefreshData}
         isRefreshing={isRefreshing}
       />
@@ -240,15 +252,8 @@ export default function App() {
           <ReportsView
             expenses={expenses}
             groups={groups}
-            onExportPDF={(filtered, title) =>
-              exportExpensesToPDF(
-                filtered,
-                groups,
-                'LAPORAN REKAPITULASI PENGELUARAN TRAVEL UMROH',
-                title
-              )
-            }
-            onExportExcel={(filtered) => exportExpensesToExcel(filtered, groups)}
+            onExportPDF={handleExportPDF}
+            onExportExcel={handleExportExcel}
           />
         )}
       </main>

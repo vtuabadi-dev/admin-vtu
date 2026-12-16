@@ -137,7 +137,7 @@ export default function PembayaranMonitoringPage() {
   // Data with In-Memory Stale-While-Revalidate (Instant 0ms frame-1 load)
   const [summaries, setSummaries] = useState<GroupPaymentSummary[]>(() => memoryCachedSummaries || []);
   const [kbrList, setKbrList] = useState<Keberangkatan[]>(() => memoryCachedKbrList || []);
-  const [loading, setLoading] = useState(() => !memoryCachedSummaries || memoryCachedSummaries.length === 0);
+  const [loading, setLoading] = useState(() => memoryCachedSummaries === null);
 
   // Filters
   const [paketFilter, setPaketFilter] = useState("semua");
@@ -179,10 +179,9 @@ export default function PembayaranMonitoringPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const [groupsRes, kbrRes, settingsRes] = await Promise.all([
+      const [groupsRes, kbrRes] = await Promise.all([
         fetch("/api/groups"),
         fetch("/api/keberangkatan"),
-        fetch("/api/admin/settings/reminder").catch(() => null),
       ]);
 
       if (groupsRes.ok) {
@@ -197,8 +196,21 @@ export default function PembayaranMonitoringPage() {
         setKbrList(data);
         memoryCachedKbrList = data;
       }
-      if (settingsRes && settingsRes.ok) {
+    } catch (err) {
+      console.error("Failed to load payment data:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadReminderSettings() {
+      try {
+        const settingsRes = await fetch("/api/admin/settings/reminder", { signal: controller.signal });
+        if (!settingsRes.ok) return;
         const settingsJson = await settingsRes.json();
+        if (controller.signal.aborted) return;
         if (settingsJson?.success && settingsJson?.data) {
           if (settingsJson.data.globalDeadlineDays) {
             setGlobalDeadlineDays(settingsJson.data.globalDeadlineDays);
@@ -211,12 +223,12 @@ export default function PembayaranMonitoringPage() {
             }
           }
         }
+      } catch (error) {
+        if (!controller.signal.aborted) console.error("Failed to load reminder settings:", error);
       }
-    } catch (err) {
-      console.error("Failed to load payment data:", err);
-    } finally {
-      setLoading(false);
     }
+    void loadReminderSettings();
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {

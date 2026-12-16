@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { fetchInvoiceHotelOptions } from "./_components/hotel-options-client";
 import dynamic from "next/dynamic";
 import {
   Search,
@@ -42,7 +43,6 @@ import {
   addPembayaran,
   fetchInvoiceSplitConfig,
   saveInvoiceSplitConfig,
-  getMasterHotels,
   createInvoice,
 } from "@/server/actions/api";
 import {
@@ -201,6 +201,7 @@ export default function LaporanPembayaranPage() {
 
   // Fetch persistent master billing options from Supabase on load
   useEffect(() => {
+    if (activeTab !== "laporan") return;
     fetch("/api/admin/pembayaran/billing-options")
       .then((res) => res.json())
       .then((json) => {
@@ -217,7 +218,7 @@ export default function LaporanPembayaranPage() {
         }
       })
       .catch((err) => console.warn("[BillingOptions] Fetch error:", err));
-  }, []);
+  }, [activeTab]);
 
   // Realtime subscription for master billing options reordering & changes
   useEffect(() => {
@@ -269,13 +270,16 @@ export default function LaporanPembayaranPage() {
 
   // Load master hotels
   useEffect(() => {
-    getMasterHotels().then((data) => {
-      if (data) {
+    if (activeTab !== "laporan") return;
+    const controller = new AbortController();
+    fetchInvoiceHotelOptions(controller.signal).then((data) => {
+      if (data && !controller.signal.aborted) {
         if (Array.isArray(data.mekkah) && data.mekkah.length > 0) setMasterHotelsMekkah(data.mekkah);
         if (Array.isArray(data.madinah) && data.madinah.length > 0) setMasterHotelsMadinah(data.madinah);
       }
     }).catch(() => {});
-  }, []);
+    return () => controller.abort();
+  }, [activeTab]);
 
   // Base package default hotels from keberangkatan
   const packageHotelMekkah = useMemo(() => {

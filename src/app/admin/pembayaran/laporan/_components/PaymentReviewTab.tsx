@@ -79,7 +79,8 @@ import {
   formatBillingItemDescriptionWithAllocation,
   type InvoiceOrderItem,
 } from "./shared-constants";
-import { getMasterHotels, createInvoice } from "@/server/actions/api";
+import { createInvoice } from "@/server/actions/api";
+import { fetchInvoiceHotelOptions } from "./hotel-options-client";
 import {
   syncBillingItemsAndStore,
   syncJamaahHotelsAndStore,
@@ -138,8 +139,7 @@ function syncRoomOrderItems(
 
 export default
 function PaymentReviewTabContent() {
-  const initialQueue = getInitialReviewQueue();
-  const [queue, setQueue] = useState<any[]>(initialQueue);
+  const [queue, setQueue] = useState<any[]>(getInitialReviewQueue);
   const [registrationsAwaitingInvoice, setRegistrationsAwaitingInvoice] = useState<{
     id: string;
     kodeRegistrasi: string;
@@ -148,7 +148,7 @@ function PaymentReviewTabContent() {
     createdAt: string;
     keberangkatan: { namaPaket: string };
   }[]>([]);
-  const [loading, setLoading] = useState(initialQueue.length === 0);
+  const [loading, setLoading] = useState(queue.length === 0);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<any | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -279,12 +279,14 @@ function PaymentReviewTabContent() {
 
   // Load master hotels
   useEffect(() => {
-    getMasterHotels().then((data) => {
-      if (data) {
+    const controller = new AbortController();
+    fetchInvoiceHotelOptions(controller.signal).then((data) => {
+      if (data && !controller.signal.aborted) {
         if (Array.isArray(data.mekkah) && data.mekkah.length > 0) setMasterHotelsMekkah(data.mekkah);
         if (Array.isArray(data.madinah) && data.madinah.length > 0) setMasterHotelsMadinah(data.madinah);
       }
     }).catch(() => {});
+    return () => controller.abort();
   }, []);
 
   // Base package default hotels from keberangkatan
@@ -377,19 +379,23 @@ function PaymentReviewTabContent() {
   const [cascadeGroupDelete, setCascadeGroupDelete] = useState(true);
   const [isDeletingPayment, setIsDeletingPayment] = useState(false);
 
-  const reviewRequest = useRef({ sequence: 0, pending: false });
+  const reviewRequest = useRef<AbortController | null>(null);
 
   const loadData = useCallback(async (isSilent = false) => {
-    const sequence = ++reviewRequest.current.sequence;
-    reviewRequest.current.pending = true;
+    reviewRequest.current?.abort();
+    const request = new AbortController();
+    reviewRequest.current = request;
     try {
       if (!isSilent && cachedReviewQueue === null) {
         setLoading(true);
       }
-      const res = await fetch("/api/pembayaran/review?status=all", { cache: "no-store" });
+      const res = await fetch("/api/pembayaran/review?status=all", {
+        cache: "no-store",
+        signal: request.signal,
+      });
       if (res.ok) {
         const json = await res.json();
-        if (sequence !== reviewRequest.current.sequence) return;
+        if (request.signal.aborted) return;
         const data = json.data ?? [];
         setCachedReviewQueue(data);
         if (typeof window !== "undefined") {
@@ -401,23 +407,27 @@ function PaymentReviewTabContent() {
         setRegistrationsAwaitingInvoice(json.registrationsAwaitingInvoice ?? []);
       }
     } catch (err) {
-      console.error("Failed to load review queue:", err);
+      if (!request.signal.aborted) console.error("Failed to load review queue:", err);
     } finally {
-      if (sequence === reviewRequest.current.sequence) {
-        reviewRequest.current.pending = false;
+      if (reviewRequest.current === request) {
+        reviewRequest.current = null;
         setLoading(false);
       }
     }
   }, []);
 
   useEffect(() => {
-    loadData(initialQueue.length > 0);
-  }, [loadData, initialQueue.length]);
+    void loadData(cachedReviewQueue !== null);
+    return () => {
+      reviewRequest.current?.abort();
+      reviewRequest.current = null;
+    };
+  }, [loadData]);
 
   // Keep the queue fresh when changes from another device don't reach the realtime bus.
   useEffect(() => {
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible" && !reviewRequest.current.pending) {
+      if (document.visibilityState === "visible" && !reviewRequest.current) {
         void loadData(true);
       }
     }, 15_000);
