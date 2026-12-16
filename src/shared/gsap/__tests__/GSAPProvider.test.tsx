@@ -21,6 +21,7 @@ describe("GSAPProvider and GSAPLink", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("renders anchor tag with valid href", () => {
@@ -61,36 +62,28 @@ describe("GSAPProvider and GSAPLink", () => {
     expect(mockPush).toHaveBeenCalledWith("/admin/dashboard");
   });
 
-  it("recovers via window.location.assign if soft transition is dropped", () => {
-    const originalAssign = window.location.assign;
+  it("keeps package navigation client-side while the route is still loading", () => {
     const assignMock = vi.fn();
-    Object.defineProperty(window, "location", {
-      writable: true,
-      value: {
-        ...window.location,
-        pathname: "/admin/pembayaran/laporan",
-        assign: assignMock,
-      },
+    vi.stubGlobal("location", {
+      pathname: "/admin/keberangkatan",
+      assign: assignMock,
     });
 
     render(
       <GSAPProvider>
-        <GSAPLink href="/admin/dashboard">Dashboard</GSAPLink>
+        <GSAPLink href="/admin/keberangkatan/arsip">Paket Arsip</GSAPLink>
       </GSAPProvider>
     );
 
-    const link = screen.getByRole("link", { name: /Dashboard/i });
+    const link = screen.getByRole("link", { name: "Paket Arsip" });
     fireEvent.click(link);
 
-    // Fast-forward past the 350ms safety window
     act(() => {
-      vi.advanceTimersByTime(400);
+      vi.advanceTimersByTime(1000);
     });
 
-    expect(assignMock).toHaveBeenCalledWith("/admin/dashboard");
-
-    // Restore
-    window.location.assign = originalAssign;
+    expect(mockPush).toHaveBeenCalledWith("/admin/keberangkatan/arsip");
+    expect(assignMock).not.toHaveBeenCalled();
   });
 
   it("allows modifier keys to pass through for opening in new tab", () => {
@@ -101,7 +94,7 @@ describe("GSAPProvider and GSAPLink", () => {
     );
 
     const link = screen.getByRole("link", { name: /Dashboard/i });
-    const event = fireEvent.click(link, { ctrlKey: true });
+    fireEvent.click(link, { ctrlKey: true });
 
     // When ctrlKey is pressed, it does not call router.push
     expect(mockPush).not.toHaveBeenCalled();
