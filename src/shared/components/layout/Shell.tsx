@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { GSAPLink } from "@/shared/gsap/GSAPProvider";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { cn } from "@/shared/lib/utils";
@@ -191,9 +191,10 @@ export function Shell({ children, role }: ShellProps) {
         {mobileNavItems.map((item) => {
           const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
           return (
-            <GSAPLink
+            <Link
               key={item.href}
               href={item.href}
+              prefetch={false}
               className={cn(
                 "flex flex-col items-center justify-center w-full h-full py-1 text-[10px] font-bold transition-all",
                 isActive
@@ -210,7 +211,7 @@ export function Shell({ children, role }: ShellProps) {
                 <item.icon className="h-4 w-4" />
               </div>
               <span className="mt-0.5">{item.label}</span>
-            </GSAPLink>
+            </Link>
           );
         })}
 

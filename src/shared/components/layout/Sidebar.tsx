@@ -1,6 +1,6 @@
 "use client";
 
-import { GSAPLink } from "@/shared/gsap/GSAPProvider";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/shared/lib/utils";
 import {
@@ -433,8 +433,9 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
                             <ul className="pl-3 space-y-1">
                               {item.children!.map((child) => (
                                 <li key={child.href}>
-                                  <GSAPLink
+                                  <Link
                                     href={child.href}
+                                    prefetch={false}
                                     onClick={handleNavClick}
                                     className={cn(
                                       "flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition-all",
@@ -445,7 +446,7 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
                                   >
                                     <div className="h-1.5 w-1.5 rounded-full bg-[#F5D061] shrink-0" />
                                     <span className="truncate">{child.label}</span>
-                                  </GSAPLink>
+                                  </Link>
                                 </li>
                               ))}
                             </ul>
@@ -457,8 +458,9 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
 
                   return (
                     <li key={item.href}>
-                      <GSAPLink
+                      <Link
                         href={item.href!}
+                        prefetch={false}
                         onClick={handleNavClick}
                         className={cn(
                           "flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-semibold transition-all",
@@ -471,7 +473,7 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
                       >
                         <item.icon className="h-4 w-4 shrink-0" />
                         {(!collapsed || mobileOpen) && <span>{item.label}</span>}
-                      </GSAPLink>
+                      </Link>
                     </li>
                   );
                 })}
