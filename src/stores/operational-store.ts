@@ -8,7 +8,17 @@ import type {
   RegistrationGroup,
   GroupPaymentSummary,
 } from "@/shared/types";
-import { getJamaahList, getGroupList } from "@/server/actions/api";
+
+async function loadOperationalList<T>(url: string): Promise<T[]> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return [];
+    const { data } = await response.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
 
 export interface OperationalStaleFlags {
   groups: boolean;
@@ -264,11 +274,11 @@ export const useOperationalStore = create<OperationalStore>((set, get) => ({
           fetch("/api/dashboard/stats").catch(() => ({ ok: false })),
           fetch("/api/dashboard/alerts").catch(() => ({ ok: false })),
           fetch("/api/keberangkatan").catch(() => ({ ok: false })),
-          fetch("/api/pembayaran/review").catch(() => ({ ok: false })),
-          fetch("/api/dokumen/review").catch(() => ({ ok: false })),
+          fetch("/api/pembayaran/review?summary=count").catch(() => ({ ok: false })),
+          fetch("/api/dokumen/review?summary=count").catch(() => ({ ok: false })),
           fetch("/api/invoices").catch(() => ({ ok: false })),
-          getJamaahList().catch(() => []),
-          getGroupList().catch(() => []),
+          loadOperationalList<Jamaah>("/api/jamaah"),
+          loadOperationalList<RegistrationGroup>("/api/groups?view=basic"),
         ]);
 
         if (!statsRes.ok || !kbrRes.ok) {
@@ -299,13 +309,15 @@ export const useOperationalStore = create<OperationalStore>((set, get) => ({
         }
         if ((payReviewRes as any).ok) {
           const j = await (payReviewRes as Response).json();
-          pendingReviewCount = (j.data ?? []).filter(
-            (p: any) => !p?.isLogOnly && p?.recordType !== "invoice_log" && p?.status === "pending"
-          ).length;
+          pendingReviewCount = typeof j.count === "number"
+            ? j.count
+            : (j.data ?? []).filter(
+                (p: any) => !p?.isLogOnly && p?.recordType !== "invoice_log" && p?.status === "pending"
+              ).length;
         }
         if ((docReviewRes as any).ok) {
           const j = await (docReviewRes as Response).json();
-          pendingDocReviewCount = (j.data ?? []).length;
+          pendingDocReviewCount = typeof j.count === "number" ? j.count : (j.data ?? []).length;
         }
         if ((invRes as any).ok) {
           const j = await (invRes as Response).json();

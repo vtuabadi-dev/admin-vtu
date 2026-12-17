@@ -380,9 +380,14 @@ function PaymentReviewTabContent() {
   const [isDeletingPayment, setIsDeletingPayment] = useState(false);
 
   const reviewRequest = useRef<AbortController | null>(null);
+  const refreshQueued = useRef(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   const loadData = useCallback(async (isSilent = false) => {
-    reviewRequest.current?.abort();
+    if (reviewRequest.current) {
+      refreshQueued.current = true;
+      return;
+    }
     const request = new AbortController();
     reviewRequest.current = request;
     try {
@@ -412,6 +417,10 @@ function PaymentReviewTabContent() {
       if (reviewRequest.current === request) {
         reviewRequest.current = null;
         setLoading(false);
+        if (refreshQueued.current && !request.signal.aborted) {
+          refreshQueued.current = false;
+          setRefreshVersion((version) => version + 1);
+        }
       }
     }
   }, []);
@@ -422,7 +431,7 @@ function PaymentReviewTabContent() {
       reviewRequest.current?.abort();
       reviewRequest.current = null;
     };
-  }, [loadData]);
+  }, [loadData, refreshVersion]);
 
   // Keep the queue fresh when changes from another device don't reach the realtime bus.
   useEffect(() => {
@@ -430,13 +439,14 @@ function PaymentReviewTabContent() {
       if (document.visibilityState === "visible" && !reviewRequest.current) {
         void loadData(true);
       }
-    }, 15_000);
+    }, 30_000);
 
     return () => window.clearInterval(interval);
   }, [loadData]);
 
   // Subscribe to realtime mutations (invoices, pembayaran, groups)
   useEffect(() => {
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = subscribeRealtimeEvents((event) => {
       if (
         event.entity === "pembayaran" ||
@@ -445,15 +455,17 @@ function PaymentReviewTabContent() {
         event.entity === "audit_entries" ||
         event.entity === "all"
       ) {
-        if (typeof window !== "undefined") {
-          try {
-            sessionStorage.removeItem("vtu_review_queue_cache");
-          } catch {}
-        }
-        loadData(true);
+        if (refreshTimer !== undefined) return;
+        refreshTimer = setTimeout(() => {
+          refreshTimer = undefined;
+          void loadData(true);
+        }, 350);
       }
     });
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (refreshTimer !== undefined) clearTimeout(refreshTimer);
+    };
   }, [loadData]);
 
   const handleDeleteSinglePayment = async () => {

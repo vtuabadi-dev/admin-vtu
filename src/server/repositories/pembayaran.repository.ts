@@ -443,6 +443,10 @@ export const pembayaranRepo = {
     });
   },
 
+  async getPendingReviewQueueCount() {
+    return prisma.pembayaran.count({ where: { status: "pending" } });
+  },
+
   async getReviewQueue(statusFilter?: string) {
     // Pure read query — sync logic moved to syncPendingRegistrations()
     const includeInvoiceLogs =

@@ -344,4 +344,10 @@ export const dokumenRepo = {
       jamaah: (r as any).jamaah ?? null,
     }));
   },
+
+  async getReviewQueueCount() {
+    return prisma.dokumenItem.count({
+      where: { status: { in: ["pending", "processing", "revisi"] } },
+    });
+  },
 };

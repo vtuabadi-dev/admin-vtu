@@ -5,6 +5,7 @@ const { auth, pembayaranRepo } = vi.hoisted(() => ({
   auth: vi.fn(),
   pembayaranRepo: {
     syncPendingRegistrations: vi.fn(),
+    getPendingReviewQueueCount: vi.fn(),
     getReviewQueue: vi.fn(),
     getRegistrationsAwaitingInvoice: vi.fn(),
   },
@@ -37,6 +38,7 @@ describe("Invoice review registrations", () => {
       data: [payment],
       registrationsAwaitingInvoice: [newRegistration],
     });
+    expect(pembayaranRepo.syncPendingRegistrations).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the payment-only filter and skips the draft registration query", async () => {
@@ -47,5 +49,18 @@ describe("Invoice review registrations", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ registrationsAwaitingInvoice: [] });
     expect(pembayaranRepo.getRegistrationsAwaitingInvoice).not.toHaveBeenCalled();
+    expect(pembayaranRepo.syncPendingRegistrations).not.toHaveBeenCalled();
+  });
+
+  it("returns a count-only summary without loading the payment queue or syncing registrations", async () => {
+    pembayaranRepo.getPendingReviewQueueCount.mockResolvedValue(7);
+
+    const response = await GET(new Request("http://localhost/api/pembayaran/review?summary=count"));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, count: 7 });
+    expect(pembayaranRepo.getPendingReviewQueueCount).toHaveBeenCalledTimes(1);
+    expect(pembayaranRepo.getReviewQueue).not.toHaveBeenCalled();
+    expect(pembayaranRepo.syncPendingRegistrations).not.toHaveBeenCalled();
   });
 });
