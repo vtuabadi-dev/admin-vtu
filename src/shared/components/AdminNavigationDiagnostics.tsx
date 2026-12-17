@@ -152,6 +152,17 @@ export function AdminNavigationDiagnostics() {
     };
 
     const handleError = (event: ErrorEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLScriptElement || target instanceof HTMLLinkElement) {
+        const resourceUrl = target instanceof HTMLScriptElement ? target.src : target.href;
+        record({
+          type: "resource_error",
+          from: window.location.pathname,
+          to: resourceUrl ? safePath(resourceUrl) : undefined,
+          message: target instanceof HTMLScriptElement ? "script_load_failed" : "stylesheet_load_failed",
+        });
+        return;
+      }
       record({
         type: "javascript_error",
         from: window.location.pathname,
@@ -168,16 +179,21 @@ export function AdminNavigationDiagnostics() {
     };
 
     let resourceObserver: PerformanceObserver | undefined;
+    let longTaskObserver: PerformanceObserver | undefined;
     if (typeof PerformanceObserver !== "undefined") {
       try {
         resourceObserver = new PerformanceObserver((list) => {
           for (const entry of list.getEntries()) {
             if (!(entry instanceof PerformanceResourceTiming)) continue;
             const url = new URL(entry.name, window.location.origin);
-            if (!url.searchParams.has("_rsc")) continue;
+            const isRsc = url.searchParams.has("_rsc");
+            const isApi = url.pathname.startsWith("/api/");
+            const isNextAsset = url.pathname.startsWith("/_next/static/");
+            if (!isRsc && !isApi && !isNextAsset) continue;
             const responseStatus = (entry as PerformanceResourceTiming & { responseStatus?: number }).responseStatus;
+            if (!isRsc && (!responseStatus || responseStatus < 400)) continue;
             record({
-              type: "rsc_response",
+              type: isRsc ? "rsc_response" : "resource_response",
               from: pathnameRef.current,
               to: url.pathname,
               status: typeof responseStatus === "number" ? responseStatus : null,
@@ -190,18 +206,35 @@ export function AdminNavigationDiagnostics() {
       } catch {
         resourceObserver = undefined;
       }
+
+      try {
+        longTaskObserver = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            if (entry.duration < 100) continue;
+            record({
+              type: "long_task",
+              from: pathnameRef.current,
+              durationMs: Math.round(entry.duration),
+            });
+          }
+        });
+        longTaskObserver.observe({ type: "longtask", buffered: true });
+      } catch {
+        longTaskObserver = undefined;
+      }
     }
 
     document.addEventListener("click", handleClick, true);
-    window.addEventListener("error", handleError);
+    window.addEventListener("error", handleError, true);
     window.addEventListener("unhandledrejection", handleRejection);
     (window as Window & { __vtuAdminNavDiagnostics?: () => DiagnosticEntry[] }).__vtuAdminNavDiagnostics = readEntries;
 
     return () => {
       document.removeEventListener("click", handleClick, true);
-      window.removeEventListener("error", handleError);
+      window.removeEventListener("error", handleError, true);
       window.removeEventListener("unhandledrejection", handleRejection);
       resourceObserver?.disconnect();
+      longTaskObserver?.disconnect();
       if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current);
       delete (window as Window & { __vtuAdminNavDiagnostics?: () => DiagnosticEntry[] }).__vtuAdminNavDiagnostics;
     };
