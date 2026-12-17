@@ -1,41 +1,36 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useOperationalStore } from "@/stores/operational-store";
 import { Loader2, Shield } from "lucide-react";
 
 export function SplashScreen() {
-  const loadAllData = useOperationalStore((s) => s.loadAllData);
-  const isLoaded = useOperationalStore((s) => s.isLoaded);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    if (useOperationalStore.getState().isLoaded) return;
+    let introCompleted = false;
     try {
-      setVisible(localStorage.getItem("vtu_intro_completed") !== "true");
+      introCompleted = localStorage.getItem("vtu_intro_completed") === "true";
     } catch {
-      setVisible(true);
+      // Keep the intro brief when browser storage is unavailable.
     }
-    loadAllData().then(() => {
-      if (!active || !useOperationalStore.getState().isLoaded) return;
-      try { localStorage.setItem("vtu_intro_completed", "true"); } catch {}
-    }).catch(() => {
-      // The page presents the error and retry action; never mark failed loads complete.
-    }).finally(() => {
-      if (active) setVisible(false);
-    });
-    return () => { active = false; };
-  }, [loadAllData]);
+    if (introCompleted) return;
 
-  if (!visible || isLoaded) return null;
+    setVisible(true);
+    const timer = window.setTimeout(() => {
+      try { localStorage.setItem("vtu_intro_completed", "true"); } catch {}
+      setVisible(false);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (!visible) return null;
   const isFadingOut = false;
-  const loadingText = "Memuat data operasional...";
+  const loadingText = "Menyiapkan halaman...";
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-gradient-to-br from-[#03150e] via-[#062118] to-[#010906] transition-opacity duration-700 ease-out ${
+      className={`fixed inset-0 z-[9999] pointer-events-none flex flex-col items-center justify-center bg-gradient-to-br from-[#03150e] via-[#062118] to-[#010906] transition-opacity duration-700 ease-out ${
         isFadingOut ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
     >
