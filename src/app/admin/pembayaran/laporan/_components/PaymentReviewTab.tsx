@@ -31,7 +31,6 @@ import {
   Building,
   Users,
 } from "lucide-react";
-import { getInvoicePdfBase64 } from "@/shared/lib/invoice-pdf";
 import { resolveHotelForKlaster } from "@/shared/lib/hotel-utils";
 import { resolveDocumentImageUrl, sortGroupMembers } from "@/shared/lib/document-utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/components/ui/Card";
@@ -403,11 +402,6 @@ function PaymentReviewTabContent() {
         if (request.signal.aborted) return;
         const data = json.data ?? [];
         setCachedReviewQueue(data);
-        if (typeof window !== "undefined") {
-          try {
-            sessionStorage.setItem("vtu_review_queue_cache", JSON.stringify(data));
-          } catch {}
-        }
         setQueue(data);
         setRegistrationsAwaitingInvoice(json.registrationsAwaitingInvoice ?? []);
       }
@@ -1112,11 +1106,12 @@ function PaymentReviewTabContent() {
     if (!invNum) return null;
     const nom = target.jumlah || formNominal;
     const payload = getInvoicePdfPayload(target, invNum, nom);
-    const pdfBase64 = getInvoicePdfBase64(payload);
 
     setIsUploadingToDrive(true);
     setDriveUploadError(null);
     try {
+      const { getInvoicePdfBase64 } = await import("@/shared/lib/invoice-pdf");
+      const pdfBase64 = getInvoicePdfBase64(payload);
       const res = await fetch("/api/invoices/upload-drive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

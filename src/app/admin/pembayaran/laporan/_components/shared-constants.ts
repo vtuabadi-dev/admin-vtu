@@ -261,7 +261,8 @@ export function getInitialPotonganOptions(): string[] {
   return DEFAULT_POTONGAN_OPTIONS;
 }
 
-// Module-level in-memory cache for Review Queue to avoid skeleton flicker on tab switch/revisit
+// Keep the review queue in memory for SPA tab switches. Do not serialize this
+// nested payload to sessionStorage: it can exceed several MB and block the UI.
 export let cachedReviewQueue: any[] | null = null;
 
 export function setCachedReviewQueue(data: any[]) {
@@ -269,20 +270,7 @@ export function setCachedReviewQueue(data: any[]) {
 }
 
 export function getInitialReviewQueue(): any[] {
-  if (cachedReviewQueue && cachedReviewQueue.length > 0) return cachedReviewQueue;
-  if (typeof window !== "undefined") {
-    try {
-      const stored = sessionStorage.getItem("vtu_review_queue_cache");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          cachedReviewQueue = parsed;
-          return parsed;
-        }
-      }
-    } catch {}
-  }
-  return [];
+  return cachedReviewQueue ?? [];
 }
 
 function getClientInvoiceItemKey(it: { kategori?: string; deskripsi?: string; tipe?: string; hargaSatuan?: number; jumlah?: number }): string {
