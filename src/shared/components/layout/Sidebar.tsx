@@ -26,7 +26,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useState, useEffect, useRef, type MouseEvent } from "react";
+import { useState, useEffect } from "react";
 import { useAdminStore } from "@/stores/admin-store";
 import { useSession } from "@/shared/hooks/use-session";
 import { isSidebarChildVisible, isSidebarItemVisible, isSuperAdmin } from "@/shared/lib/rbac-utils";
@@ -217,7 +217,6 @@ interface SidebarProps {
 
 export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProps) {
   const pathname = usePathname();
-  const navigationFallbackRef = useRef<number | null>(null);
   const { sidebarCollapsed: collapsed, toggleSidebar } = useAdminStore();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const { user, secondaryRoles } = useSession();
@@ -274,12 +273,6 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
     if (activeParentLabel) {
       setExpanded(new Set([activeParentLabel]));
     }
-    return () => {
-      if (navigationFallbackRef.current !== null) {
-        window.clearTimeout(navigationFallbackRef.current);
-        navigationFallbackRef.current = null;
-      }
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
@@ -316,34 +309,10 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
   const displayEmail = user?.email ?? "";
   const avatarLetter = displayName.charAt(0).toUpperCase();
 
-  const handleNavClick = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+  const handleNavClick = () => {
     if (onMobileClose) {
       onMobileClose();
     }
-
-    if (
-      pathname !== "/admin/pembayaran/laporan" ||
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return;
-    }
-
-    const destination = new URL(href, window.location.href);
-    if (destination.origin !== window.location.origin || destination.pathname === pathname) return;
-
-    if (navigationFallbackRef.current !== null) {
-      window.clearTimeout(navigationFallbackRef.current);
-    }
-    navigationFallbackRef.current = window.setTimeout(() => {
-      if (window.location.pathname === "/admin/pembayaran/laporan") {
-        window.location.assign(destination.href);
-      }
-    }, 2000);
   };
 
   return (
@@ -467,7 +436,7 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
                                   <Link
                                     href={child.href}
                                     prefetch={false}
-                                    onClick={(event) => handleNavClick(event, child.href)}
+                                    onClick={handleNavClick}
                                     className={cn(
                                       "flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition-all",
                                       isChildActive(child.href)
@@ -492,7 +461,7 @@ export function Sidebar({ role, mobileOpen = false, onMobileClose }: SidebarProp
                       <Link
                         href={item.href!}
                         prefetch={false}
-                        onClick={(event) => handleNavClick(event, item.href!)}
+                        onClick={handleNavClick}
                         className={cn(
                           "flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-semibold transition-all",
                           active

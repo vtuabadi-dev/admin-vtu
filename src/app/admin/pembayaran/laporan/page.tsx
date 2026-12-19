@@ -380,15 +380,23 @@ export default function LaporanPembayaranPage() {
   // Active split item
   const activeSplit = splitConfig?.splits.find((s) => s.id === activeSplitId) ?? null;
   // Anggota filtered by active split
-  const activeAnggota = activeSplit
-    ? groupData?.anggota.filter((a) => activeSplit.anggotaIds.includes(a.id)) ?? []
-    : groupData?.anggota ?? [];
+  const activeAnggota = useMemo(
+    () =>
+      activeSplit
+        ? groupData?.anggota.filter((a) => activeSplit.anggotaIds.includes(a.id)) ?? []
+        : groupData?.anggota ?? [],
+    [activeSplit, groupData?.anggota]
+  );
   // Pembayaran filtered by active split (if split exists)
-  const activePembayaran = activeSplit
-    ? groupData?.pembayaran.filter((p) =>
-        p.alokasi.some((alok) => activeSplit.anggotaIds.includes(alok.jamaahId))
-      ) ?? []
-    : groupData?.pembayaran ?? [];
+  const activePembayaran = useMemo(
+    () =>
+      activeSplit
+        ? groupData?.pembayaran.filter((p) =>
+            p.alokasi.some((alok) => activeSplit.anggotaIds.includes(alok.jamaahId))
+          ) ?? []
+        : groupData?.pembayaran ?? [],
+    [activeSplit, groupData?.pembayaran]
+  );
 
 
   const modalMemberNames = useMemo(
