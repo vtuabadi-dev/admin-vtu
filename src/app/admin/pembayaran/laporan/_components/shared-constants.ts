@@ -261,18 +261,6 @@ export function getInitialPotonganOptions(): string[] {
   return DEFAULT_POTONGAN_OPTIONS;
 }
 
-// Keep the review queue in memory for SPA tab switches. Do not serialize this
-// nested payload to sessionStorage: it can exceed several MB and block the UI.
-export let cachedReviewQueue: any[] | null = null;
-
-export function setCachedReviewQueue(data: any[]) {
-  cachedReviewQueue = data;
-}
-
-export function getInitialReviewQueue(): any[] {
-  return cachedReviewQueue ?? [];
-}
-
 function getClientInvoiceItemKey(it: { kategori?: string; deskripsi?: string; tipe?: string; hargaSatuan?: number; jumlah?: number }): string {
   return getCanonicalItemDedupeKey(it);
 }

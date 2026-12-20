@@ -70,14 +70,19 @@ import {
   resolvePackageClusterDetails,
   getInitialTambahanOptions,
   getInitialPotonganOptions,
-  getInitialReviewQueue,
-  setCachedReviewQueue,
-  cachedReviewQueue,
   mergeSavedOrderItemsFromInvoices,
   hasMaterializedRoomOrFullLedger,
   formatBillingItemDescriptionWithAllocation,
   type InvoiceOrderItem,
 } from "./shared-constants";
+import {
+  cachedReviewQueue,
+  getInitialReviewQueue,
+  getInitialReviewRegistrations,
+  getPendingReviewQueueWarmup,
+  hasFreshReviewQueueWarmup,
+  setCachedReviewQueue,
+} from "@/shared/lib/invoice-review-queue-cache";
 import { createInvoice } from "@/server/actions/api";
 import { fetchInvoiceHotelOptions } from "./hotel-options-client";
 import {
@@ -146,8 +151,8 @@ function PaymentReviewTabContent() {
     paxCount: number;
     createdAt: string;
     keberangkatan: { namaPaket: string };
-  }[]>([]);
-  const [loading, setLoading] = useState(queue.length === 0);
+  }[]>(getInitialReviewRegistrations);
+  const [loading, setLoading] = useState(cachedReviewQueue === null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<any | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -380,6 +385,7 @@ function PaymentReviewTabContent() {
 
   const reviewRequest = useRef<AbortController | null>(null);
   const refreshQueued = useRef(false);
+  const hasInitializedQueue = useRef(cachedReviewQueue !== null);
   const [refreshVersion, setRefreshVersion] = useState(0);
 
   const loadData = useCallback(async (isSilent = false) => {
@@ -387,24 +393,41 @@ function PaymentReviewTabContent() {
       refreshQueued.current = true;
       return;
     }
+
+    if (!hasInitializedQueue.current && cachedReviewQueue !== null) {
+      hasInitializedQueue.current = true;
+      setQueue(cachedReviewQueue);
+      setRegistrationsAwaitingInvoice(getInitialReviewRegistrations());
+      setLoading(false);
+    }
+
     const request = new AbortController();
     reviewRequest.current = request;
     try {
       if (!isSilent && cachedReviewQueue === null) {
         setLoading(true);
       }
-      const res = await fetch("/api/pembayaran/review?status=all", {
-        cache: "no-store",
-        signal: request.signal,
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (request.signal.aborted) return;
-        const data = json.data ?? [];
-        setCachedReviewQueue(data);
-        setQueue(data);
-        setRegistrationsAwaitingInvoice(json.registrationsAwaitingInvoice ?? []);
+      let json = await getPendingReviewQueueWarmup();
+      if (request.signal.aborted) return;
+
+      if (!json) {
+        const res = await fetch("/api/pembayaran/review?status=all", {
+          cache: "no-store",
+          signal: request.signal,
+        });
+        if (!res.ok) return;
+        json = await res.json();
       }
+
+      if (request.signal.aborted || !json) return;
+      const data = Array.isArray(json.data) ? json.data : [];
+      const registrations = Array.isArray(json.registrationsAwaitingInvoice)
+        ? json.registrationsAwaitingInvoice
+        : [];
+      hasInitializedQueue.current = true;
+      setCachedReviewQueue(data, registrations);
+      setQueue(data);
+      setRegistrationsAwaitingInvoice(registrations);
     } catch (err) {
       if (!request.signal.aborted) console.error("Failed to load review queue:", err);
     } finally {
@@ -420,6 +443,19 @@ function PaymentReviewTabContent() {
   }, []);
 
   useEffect(() => {
+    if (refreshVersion === 0 && hasFreshReviewQueueWarmup()) {
+      if (!hasInitializedQueue.current && cachedReviewQueue !== null) {
+        hasInitializedQueue.current = true;
+        setQueue(cachedReviewQueue);
+        setRegistrationsAwaitingInvoice(getInitialReviewRegistrations());
+      }
+      setLoading(false);
+      return () => {
+        reviewRequest.current?.abort();
+        reviewRequest.current = null;
+      };
+    }
+
     void loadData(cachedReviewQueue !== null);
     return () => {
       reviewRequest.current?.abort();
