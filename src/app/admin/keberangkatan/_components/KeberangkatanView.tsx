@@ -894,8 +894,10 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="shrink-0 text-xs text-muted-foreground font-mono">#{k.kode}</span>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <div className="flex min-w-0 flex-1 flex-col gap-y-2 items-start">
+                      <span className="shrink-0 text-xs text-muted-foreground font-mono">#{k.kode}</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
                     {/* Promo, Spek, or Split Variant Badges */}
                     {(() => {
                       const isPromo = (k as any).splitReason === "promo" || !!(k as any).promoLabel || !!(k as any).promoText || k.kode.includes("_V");
@@ -983,7 +985,11 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                         <span>Penuh</span>
                       </span>
                     )}
+                      </div>
+                    </div>
 
+                    <div className="flex shrink-0 flex-col gap-y-2 sm:items-end">
+                      <div className="flex items-center justify-end gap-2">
                     {/* Google Drive Folder Status & Direct Link */}
                     {(() => {
                       const meta = (k as any).driveFolderIds;
@@ -994,7 +1000,7 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                             href={`https://drive.google.com/drive/folders/${meta.rootPackageFolderId}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 border border-emerald-500/30 transition-colors"
+                            className="inline-flex h-6 items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20"
                             title="Buka Folder Google Drive Paket"
                           >
                             <span>📁 Drive</span> ↗
@@ -1006,7 +1012,7 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                           type="button"
                           onClick={() => handleProvisionSingle(k.id)}
                           disabled={provisioningId === k.id}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 border border-amber-500/30 transition-colors disabled:opacity-50"
+                          className="inline-flex h-6 items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
                           title="Buat Seluruh Folder Google Drive Paket Ini"
                         >
                           {provisioningId === k.id ? (
@@ -1023,10 +1029,10 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                       const tgBroadcast = (k.driveFolderIds as any)?.telegramBroadcast;
                       const isBroadcasted = tgBroadcast?.isBroadcasted === true;
                       return (
-                        <div className="flex items-center pl-1.5 border-l border-border/60">
+                        <div className="flex h-6 items-center">
                           {isBroadcasted ? (
                             <span
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30"
+                              className="inline-flex h-6 items-center gap-1 rounded border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300"
                               title={`Sudah terbroadcast ke Telegram (${tgBroadcast?.targetGroup ? `Grup ${tgBroadcast.targetGroup.toUpperCase()} • ` : ""}${tgBroadcast?.broadcastedAt ? new Date(tgBroadcast.broadcastedAt).toLocaleDateString("id-ID") : ""})`}
                             >
                               <span className="text-emerald-600 font-black">✓</span>
@@ -1034,7 +1040,7 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                             </span>
                           ) : (
                             <span
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted/60 text-muted-foreground border border-border/60 opacity-60"
+                              className="inline-flex h-6 items-center gap-1 rounded border border-border/60 bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground opacity-60"
                               title="Belum dibroadcast ke Telegram. Anda dapat membroadcast melalui menu Edit paket."
                             >
                               <span>Telegram</span>
@@ -1044,6 +1050,8 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                       );
                     })()}
 
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
                     {/* SAKLAR TOGGLE TAMPILKAN DI KATALOG & FORM PENDAFTARAN (ADR-0031) */}
                     {(() => {
                       const isArchived = isPackageArchived(k);
@@ -1161,6 +1169,8 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                         </div>
                       );
                     })()}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </CardHeader>
