@@ -28,14 +28,6 @@ export function GSAPProvider({ children }: { children: React.ReactNode }) {
       startTransition(() => {
         router.push(href);
       });
-
-      // Guard fallback: If Next.js App Router client transition fails to commit
-      // (e.g. tree patch divergence across nested layout boundaries), guarantee seamless recovery.
-      setTimeout(() => {
-        if (window.location.pathname !== targetPath) {
-          window.location.assign(href);
-        }
-      }, 350);
     },
     [router]
   );

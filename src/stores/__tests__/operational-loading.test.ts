@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useOperationalStore } from "@/stores/operational-store";
 
-vi.mock("@/server/actions/api", () => ({
-  getJamaahList: vi.fn(async () => []),
-  getGroupList: vi.fn(async () => []),
-}));
-
 describe("operational data loading", () => {
   beforeEach(() => {
     useOperationalStore.setState({
@@ -27,15 +22,22 @@ describe("operational data loading", () => {
   it("shares requests between the splash screen and dashboard", async () => {
     const fetchMock = vi.fn(async (url: string) => ({
       ok: true,
-      json: async () => ({ data: url.includes("stats") ? { totalJamaah: 7 } : [] }),
+      json: async () => url.includes("dokumen/review?summary=count")
+        ? { count: 4 }
+        : { data: url.includes("stats") ? { totalJamaah: 7 } : [] },
     }));
     vi.stubGlobal("fetch", fetchMock);
     await Promise.all([
       useOperationalStore.getState().loadAllData(),
       useOperationalStore.getState().loadAllData(),
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock).toHaveBeenCalledWith("/api/jamaah");
+    expect(fetchMock).toHaveBeenCalledWith("/api/groups?view=basic");
+    expect(fetchMock).toHaveBeenCalledWith("/api/pembayaran/review?summary=count");
+    expect(fetchMock).toHaveBeenCalledWith("/api/dokumen/review?summary=count");
     expect(useOperationalStore.getState().stats?.totalJamaah).toBe(7);
+    expect(useOperationalStore.getState().pendingDocReviewCount).toBe(4);
     expect(useOperationalStore.getState().isLoaded).toBe(true);
   });
 
@@ -49,7 +51,7 @@ describe("operational data loading", () => {
     await useOperationalStore.getState().loadAllData();
     expect(useOperationalStore.getState().isLoaded).toBe(true);
     expect(useOperationalStore.getState().loadError).toBeNull();
-    expect(fetchMock).toHaveBeenCalledTimes(12);
+    expect(fetchMock).toHaveBeenCalledTimes(16);
   });
 
   it("(a) loadAllData() does not call readiness-score or intelligence endpoints even when packages exist", async () => {
@@ -68,7 +70,7 @@ describe("operational data loading", () => {
     await useOperationalStore.getState().loadAllData();
 
     const calledUrls = fetchMock.mock.calls.map(([url]) => String(url));
-    expect(calledUrls).toHaveLength(6);
+    expect(calledUrls).toHaveLength(8);
     expect(calledUrls.some((u) => u.includes("readiness-score") || u.includes("intelligence"))).toBe(false);
     expect(useOperationalStore.getState().isLoaded).toBe(true);
     expect(useOperationalStore.getState().isAnalyticsLoading).toBe(false);

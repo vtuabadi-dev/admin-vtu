@@ -31,7 +31,6 @@ import {
   Building,
   Users,
 } from "lucide-react";
-import { getInvoicePdfBase64 } from "@/shared/lib/invoice-pdf";
 import { resolveHotelForKlaster } from "@/shared/lib/hotel-utils";
 import { resolveDocumentImageUrl, sortGroupMembers } from "@/shared/lib/document-utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/components/ui/Card";
@@ -71,15 +70,21 @@ import {
   resolvePackageClusterDetails,
   getInitialTambahanOptions,
   getInitialPotonganOptions,
-  getInitialReviewQueue,
-  setCachedReviewQueue,
-  cachedReviewQueue,
   mergeSavedOrderItemsFromInvoices,
   hasMaterializedRoomOrFullLedger,
   formatBillingItemDescriptionWithAllocation,
   type InvoiceOrderItem,
 } from "./shared-constants";
-import { getMasterHotels, createInvoice } from "@/server/actions/api";
+import {
+  cachedReviewQueue,
+  getInitialReviewQueue,
+  getInitialReviewRegistrations,
+  getPendingReviewQueueWarmup,
+  hasFreshReviewQueueWarmup,
+  setCachedReviewQueue,
+} from "@/shared/lib/invoice-review-queue-cache";
+import { createInvoice } from "@/server/actions/api";
+import { fetchInvoiceHotelOptions } from "./hotel-options-client";
 import {
   syncBillingItemsAndStore,
   syncJamaahHotelsAndStore,
@@ -138,8 +143,7 @@ function syncRoomOrderItems(
 
 export default
 function PaymentReviewTabContent() {
-  const initialQueue = getInitialReviewQueue();
-  const [queue, setQueue] = useState<any[]>(initialQueue);
+  const [queue, setQueue] = useState<any[]>(getInitialReviewQueue);
   const [registrationsAwaitingInvoice, setRegistrationsAwaitingInvoice] = useState<{
     id: string;
     kodeRegistrasi: string;
@@ -147,8 +151,8 @@ function PaymentReviewTabContent() {
     paxCount: number;
     createdAt: string;
     keberangkatan: { namaPaket: string };
-  }[]>([]);
-  const [loading, setLoading] = useState(initialQueue.length === 0);
+  }[]>(getInitialReviewRegistrations);
+  const [loading, setLoading] = useState(cachedReviewQueue === null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<any | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -279,12 +283,14 @@ function PaymentReviewTabContent() {
 
   // Load master hotels
   useEffect(() => {
-    getMasterHotels().then((data) => {
-      if (data) {
+    const controller = new AbortController();
+    fetchInvoiceHotelOptions(controller.signal).then((data) => {
+      if (data && !controller.signal.aborted) {
         if (Array.isArray(data.mekkah) && data.mekkah.length > 0) setMasterHotelsMekkah(data.mekkah);
         if (Array.isArray(data.madinah) && data.madinah.length > 0) setMasterHotelsMadinah(data.madinah);
       }
     }).catch(() => {});
+    return () => controller.abort();
   }, []);
 
   // Base package default hotels from keberangkatan
@@ -377,56 +383,100 @@ function PaymentReviewTabContent() {
   const [cascadeGroupDelete, setCascadeGroupDelete] = useState(true);
   const [isDeletingPayment, setIsDeletingPayment] = useState(false);
 
-  const reviewRequest = useRef({ sequence: 0, pending: false });
+  const reviewRequest = useRef<AbortController | null>(null);
+  const refreshQueued = useRef(false);
+  const hasInitializedQueue = useRef(cachedReviewQueue !== null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   const loadData = useCallback(async (isSilent = false) => {
-    const sequence = ++reviewRequest.current.sequence;
-    reviewRequest.current.pending = true;
+    if (reviewRequest.current) {
+      refreshQueued.current = true;
+      return;
+    }
+
+    if (!hasInitializedQueue.current && cachedReviewQueue !== null) {
+      hasInitializedQueue.current = true;
+      setQueue(cachedReviewQueue);
+      setRegistrationsAwaitingInvoice(getInitialReviewRegistrations());
+      setLoading(false);
+    }
+
+    const request = new AbortController();
+    reviewRequest.current = request;
     try {
       if (!isSilent && cachedReviewQueue === null) {
         setLoading(true);
       }
-      const res = await fetch("/api/pembayaran/review?status=all", { cache: "no-store" });
-      if (res.ok) {
-        const json = await res.json();
-        if (sequence !== reviewRequest.current.sequence) return;
-        const data = json.data ?? [];
-        setCachedReviewQueue(data);
-        if (typeof window !== "undefined") {
-          try {
-            sessionStorage.setItem("vtu_review_queue_cache", JSON.stringify(data));
-          } catch {}
-        }
-        setQueue(data);
-        setRegistrationsAwaitingInvoice(json.registrationsAwaitingInvoice ?? []);
+      let json = await getPendingReviewQueueWarmup();
+      if (request.signal.aborted) return;
+
+      if (!json) {
+        const res = await fetch("/api/pembayaran/review?status=all", {
+          cache: "no-store",
+          signal: request.signal,
+        });
+        if (!res.ok) return;
+        json = await res.json();
       }
+
+      if (request.signal.aborted || !json) return;
+      const data = Array.isArray(json.data) ? json.data : [];
+      const registrations = Array.isArray(json.registrationsAwaitingInvoice)
+        ? json.registrationsAwaitingInvoice
+        : [];
+      hasInitializedQueue.current = true;
+      setCachedReviewQueue(data, registrations);
+      setQueue(data);
+      setRegistrationsAwaitingInvoice(registrations);
     } catch (err) {
-      console.error("Failed to load review queue:", err);
+      if (!request.signal.aborted) console.error("Failed to load review queue:", err);
     } finally {
-      if (sequence === reviewRequest.current.sequence) {
-        reviewRequest.current.pending = false;
+      if (reviewRequest.current === request) {
+        reviewRequest.current = null;
         setLoading(false);
+        if (refreshQueued.current && !request.signal.aborted) {
+          refreshQueued.current = false;
+          setRefreshVersion((version) => version + 1);
+        }
       }
     }
   }, []);
 
   useEffect(() => {
-    loadData(initialQueue.length > 0);
-  }, [loadData, initialQueue.length]);
+    if (refreshVersion === 0 && hasFreshReviewQueueWarmup()) {
+      if (!hasInitializedQueue.current && cachedReviewQueue !== null) {
+        hasInitializedQueue.current = true;
+        setQueue(cachedReviewQueue);
+        setRegistrationsAwaitingInvoice(getInitialReviewRegistrations());
+      }
+      setLoading(false);
+      return () => {
+        reviewRequest.current?.abort();
+        reviewRequest.current = null;
+      };
+    }
+
+    void loadData(cachedReviewQueue !== null);
+    return () => {
+      reviewRequest.current?.abort();
+      reviewRequest.current = null;
+    };
+  }, [loadData, refreshVersion]);
 
   // Keep the queue fresh when changes from another device don't reach the realtime bus.
   useEffect(() => {
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible" && !reviewRequest.current.pending) {
+      if (document.visibilityState === "visible" && !reviewRequest.current) {
         void loadData(true);
       }
-    }, 15_000);
+    }, 30_000);
 
     return () => window.clearInterval(interval);
   }, [loadData]);
 
   // Subscribe to realtime mutations (invoices, pembayaran, groups)
   useEffect(() => {
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = subscribeRealtimeEvents((event) => {
       if (
         event.entity === "pembayaran" ||
@@ -435,15 +485,17 @@ function PaymentReviewTabContent() {
         event.entity === "audit_entries" ||
         event.entity === "all"
       ) {
-        if (typeof window !== "undefined") {
-          try {
-            sessionStorage.removeItem("vtu_review_queue_cache");
-          } catch {}
-        }
-        loadData(true);
+        if (refreshTimer !== undefined) return;
+        refreshTimer = setTimeout(() => {
+          refreshTimer = undefined;
+          void loadData(true);
+        }, 350);
       }
     });
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (refreshTimer !== undefined) clearTimeout(refreshTimer);
+    };
   }, [loadData]);
 
   const handleDeleteSinglePayment = async () => {
@@ -1090,11 +1142,12 @@ function PaymentReviewTabContent() {
     if (!invNum) return null;
     const nom = target.jumlah || formNominal;
     const payload = getInvoicePdfPayload(target, invNum, nom);
-    const pdfBase64 = getInvoicePdfBase64(payload);
 
     setIsUploadingToDrive(true);
     setDriveUploadError(null);
     try {
+      const { getInvoicePdfBase64 } = await import("@/shared/lib/invoice-pdf");
+      const pdfBase64 = getInvoicePdfBase64(payload);
       const res = await fetch("/api/invoices/upload-drive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

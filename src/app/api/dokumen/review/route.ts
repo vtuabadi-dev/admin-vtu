@@ -5,13 +5,18 @@ import { checkServerPermission } from "@/shared/lib/rbac-utils";
 import { dokumenRepo, auditRepo } from "@/server/repositories";
 import type { DokumenJenis } from "@/shared/types";
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
   const perm = checkServerPermission(session, "dokumen", "view");
   if (!perm.allowed) return NextResponse.json({ success: false, message: perm.reason }, { status: 403 });
 
   try {
+    if (new URL(request.url).searchParams.get("summary") === "count") {
+      const count = await dokumenRepo.getReviewQueueCount();
+      return NextResponse.json({ success: true, count });
+    }
+
     const data = await dokumenRepo.getReviewQueue();
     return NextResponse.json({ success: true, data });
   } catch (error) {

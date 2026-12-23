@@ -261,30 +261,6 @@ export function getInitialPotonganOptions(): string[] {
   return DEFAULT_POTONGAN_OPTIONS;
 }
 
-// Module-level in-memory cache for Review Queue to avoid skeleton flicker on tab switch/revisit
-export let cachedReviewQueue: any[] | null = null;
-
-export function setCachedReviewQueue(data: any[]) {
-  cachedReviewQueue = data;
-}
-
-export function getInitialReviewQueue(): any[] {
-  if (cachedReviewQueue && cachedReviewQueue.length > 0) return cachedReviewQueue;
-  if (typeof window !== "undefined") {
-    try {
-      const stored = sessionStorage.getItem("vtu_review_queue_cache");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          cachedReviewQueue = parsed;
-          return parsed;
-        }
-      }
-    } catch {}
-  }
-  return [];
-}
-
 function getClientInvoiceItemKey(it: { kategori?: string; deskripsi?: string; tipe?: string; hargaSatuan?: number; jumlah?: number }): string {
   return getCanonicalItemDedupeKey(it);
 }

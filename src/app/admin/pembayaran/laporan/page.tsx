@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { fetchInvoiceHotelOptions } from "./_components/hotel-options-client";
 import dynamic from "next/dynamic";
 import {
   Search,
@@ -28,6 +29,7 @@ import { Select } from "@/shared/components/ui/Select";
 import { Modal } from "@/shared/components/ui/Modal";
 import { StatusBadge } from "@/shared/components/ui/Badge";
 import { LoadingSkeleton } from "@/shared/components/LoadingSkeleton";
+import { loadPaymentReviewTab } from "./payment-review-tab-loader";
 import { InvoiceLogActionBadge, InvoiceLogMetaDetails } from "@/shared/components/ui/InvoiceLogBadges";
 import { buildUnifiedPaymentHistory } from "@/shared/lib/invoice-audit-log";
 import { HotelUpgradeSelector } from "./_components/HotelUpgradeSelector";
@@ -42,7 +44,6 @@ import {
   addPembayaran,
   fetchInvoiceSplitConfig,
   saveInvoiceSplitConfig,
-  getMasterHotels,
   createInvoice,
 } from "@/server/actions/api";
 import {
@@ -92,7 +93,7 @@ async function triggerDownloadInvoicePdf(payload: InvoicePdfData, filename?: str
 
 // Lazy-loaded components for fast initial bundle & load
 const PaymentReviewTab = dynamic(
-  () => import("./_components/PaymentReviewTab"),
+  loadPaymentReviewTab,
   {
     loading: () => (
       <div className="space-y-4 p-4">
@@ -201,6 +202,7 @@ export default function LaporanPembayaranPage() {
 
   // Fetch persistent master billing options from Supabase on load
   useEffect(() => {
+    if (activeTab !== "laporan") return;
     fetch("/api/admin/pembayaran/billing-options")
       .then((res) => res.json())
       .then((json) => {
@@ -217,7 +219,7 @@ export default function LaporanPembayaranPage() {
         }
       })
       .catch((err) => console.warn("[BillingOptions] Fetch error:", err));
-  }, []);
+  }, [activeTab]);
 
   // Realtime subscription for master billing options reordering & changes
   useEffect(() => {
@@ -269,13 +271,16 @@ export default function LaporanPembayaranPage() {
 
   // Load master hotels
   useEffect(() => {
-    getMasterHotels().then((data) => {
-      if (data) {
+    if (activeTab !== "laporan") return;
+    const controller = new AbortController();
+    fetchInvoiceHotelOptions(controller.signal).then((data) => {
+      if (data && !controller.signal.aborted) {
         if (Array.isArray(data.mekkah) && data.mekkah.length > 0) setMasterHotelsMekkah(data.mekkah);
         if (Array.isArray(data.madinah) && data.madinah.length > 0) setMasterHotelsMadinah(data.madinah);
       }
     }).catch(() => {});
-  }, []);
+    return () => controller.abort();
+  }, [activeTab]);
 
   // Base package default hotels from keberangkatan
   const packageHotelMekkah = useMemo(() => {
@@ -376,15 +381,23 @@ export default function LaporanPembayaranPage() {
   // Active split item
   const activeSplit = splitConfig?.splits.find((s) => s.id === activeSplitId) ?? null;
   // Anggota filtered by active split
-  const activeAnggota = activeSplit
-    ? groupData?.anggota.filter((a) => activeSplit.anggotaIds.includes(a.id)) ?? []
-    : groupData?.anggota ?? [];
+  const activeAnggota = useMemo(
+    () =>
+      activeSplit
+        ? groupData?.anggota.filter((a) => activeSplit.anggotaIds.includes(a.id)) ?? []
+        : groupData?.anggota ?? [],
+    [activeSplit, groupData?.anggota]
+  );
   // Pembayaran filtered by active split (if split exists)
-  const activePembayaran = activeSplit
-    ? groupData?.pembayaran.filter((p) =>
-        p.alokasi.some((alok) => activeSplit.anggotaIds.includes(alok.jamaahId))
-      ) ?? []
-    : groupData?.pembayaran ?? [];
+  const activePembayaran = useMemo(
+    () =>
+      activeSplit
+        ? groupData?.pembayaran.filter((p) =>
+            p.alokasi.some((alok) => activeSplit.anggotaIds.includes(alok.jamaahId))
+          ) ?? []
+        : groupData?.pembayaran ?? [],
+    [activeSplit, groupData?.pembayaran]
+  );
 
 
   const modalMemberNames = useMemo(
