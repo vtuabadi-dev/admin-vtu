@@ -825,8 +825,77 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
           return (
             <Card key={k.id} variant="operational" className="flex flex-col h-full border border-slate-200/90 bg-white rounded-2xl shadow-md hover:shadow-xl shadow-slate-200/70 border-l-[6px] border-l-emerald-600 transition-all duration-200 overflow-hidden">
               <CardHeader className="pb-3 border-b bg-muted/10">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1.5 flex-1 min-w-0">
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <CardTitle
+                      className="flex-1 min-w-0 line-clamp-2 break-words text-base font-bold leading-snug"
+                      title={k.namaPaket || k.paketUmroh?.namaPaket || "-"}
+                    >
+                      {k.namaPaket || k.paketUmroh?.namaPaket || "-"}
+                    </CardTitle>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {/* Tombol ID Paket Tersembunyi */}
+                      <div className="relative">
+                        <button
+                          id={`info-btn-${k.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenInfoId(openInfoId === k.id ? null : k.id);
+                          }}
+                          className={cn(
+                            "inline-flex items-center justify-center h-6 w-6 rounded-full text-[11px] font-bold border transition-colors",
+                            openInfoId === k.id
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-muted/60 text-muted-foreground border-border hover:bg-primary/10 hover:text-primary hover:border-primary/40"
+                          )}
+                          title="Lihat ID Paket"
+                          aria-label="Tampilkan ID Paket"
+                        >
+                          !
+                        </button>
+                        {openInfoId === k.id && (
+                          <div
+                            className="absolute right-0 top-8 z-50 w-72 rounded-lg border bg-popover shadow-lg p-3 animate-in fade-in-0 zoom-in-95"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex items-center justify-between mb-1.5">
+                              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1">
+                                <Info className="h-3 w-3" /> ID Paket
+                              </span>
+                              <button
+                                onClick={(e) => { e.stopPropagation(); setOpenInfoId(null); }}
+                                className="text-muted-foreground hover:text-foreground transition-colors"
+                                aria-label="Tutup"
+                              >
+                                <span className="text-xs">✕</span>
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-2 bg-muted rounded-md px-2.5 py-1.5">
+                              <code className="text-xs font-mono flex-1 break-all text-foreground select-all">
+                                {k.id}
+                              </code>
+                              <button
+                                onClick={(e) => handleCopyId(k.id, e)}
+                                className="shrink-0 text-muted-foreground hover:text-primary transition-colors"
+                                title="Salin ID"
+                                aria-label="Salin ID Paket"
+                              >
+                                {copiedId === k.id
+                                  ? <Check className="h-3.5 w-3.5 text-success" />
+                                  : <Copy className="h-3.5 w-3.5" />}
+                              </button>
+                            </div>
+                            <p className="text-[10px] text-muted-foreground mt-1.5">
+                              Single Source of Truth — tidak berubah seumur hidup paket
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="shrink-0 text-xs text-muted-foreground font-mono">#{k.kode}</span>
                     {/* Promo, Spek, or Split Variant Badges */}
                     {(() => {
                       const isPromo = (k as any).splitReason === "promo" || !!(k as any).promoLabel || !!(k as any).promoText || k.kode.includes("_V");
@@ -896,83 +965,6 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
 
                       return null;
                     })()}
-
-                    <CardTitle className="text-base font-bold leading-snug">{k.namaPaket || k.paketUmroh?.namaPaket || "-"}</CardTitle>
-                    <p className="text-xs text-muted-foreground mt-0.5 font-mono">
-                      {k.kode}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {/* Tombol ID Paket Tersembunyi */}
-                    <div className="relative">
-                      <button
-                        id={`info-btn-${k.id}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenInfoId(openInfoId === k.id ? null : k.id);
-                        }}
-                        className={cn(
-                          "inline-flex items-center justify-center h-6 w-6 rounded-full text-[11px] font-bold border transition-colors",
-                          openInfoId === k.id
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-muted/60 text-muted-foreground border-border hover:bg-primary/10 hover:text-primary hover:border-primary/40"
-                        )}
-                        title="Lihat ID Paket"
-                        aria-label="Tampilkan ID Paket"
-                      >
-                        !
-                      </button>
-                      {openInfoId === k.id && (
-                        <div
-                          className="absolute right-0 top-8 z-50 w-72 rounded-lg border bg-popover shadow-lg p-3 animate-in fade-in-0 zoom-in-95"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1">
-                              <Info className="h-3 w-3" /> ID Paket
-                            </span>
-                            <button
-                              onClick={(e) => { e.stopPropagation(); setOpenInfoId(null); }}
-                              className="text-muted-foreground hover:text-foreground transition-colors"
-                              aria-label="Tutup"
-                            >
-                              <span className="text-xs">✕</span>
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-2 bg-muted rounded-md px-2.5 py-1.5">
-                            <code className="text-xs font-mono flex-1 break-all text-foreground select-all">
-                              {k.id}
-                            </code>
-                            <button
-                              onClick={(e) => handleCopyId(k.id, e)}
-                              className="shrink-0 text-muted-foreground hover:text-primary transition-colors"
-                              title="Salin ID"
-                              aria-label="Salin ID Paket"
-                            >
-                              {copiedId === k.id
-                                ? <Check className="h-3.5 w-3.5 text-success" />
-                                : <Copy className="h-3.5 w-3.5" />}
-                            </button>
-                          </div>
-                          <p className="text-[10px] text-muted-foreground mt-1.5">
-                            Single Source of Truth — tidak berubah seumur hidup paket
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                    <span
-                      className={cn(
-                        "inline-flex items-center justify-center h-6 w-6 rounded-full text-[10px] font-bold",
-                        persen >= 80
-                          ? "bg-success/10 text-success"
-                          : persen >= 50
-                            ? "bg-warning/10 text-warning"
-                            : "bg-destructive/10 text-destructive"
-                      )}
-                      title={`Skor kesiapan: ${persen}% (estimasi)`}
-                    >
-                      {persen}
-                    </span>
                     <StatusBadge status={k.status} />
                     {isPackageArchived(k) && (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300 border border-stone-300 dark:border-stone-700" title="Paket telah selesai kepulangannya (Arsip)">
