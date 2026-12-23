@@ -29,6 +29,7 @@ import { Select } from "@/shared/components/ui/Select";
 import { Modal } from "@/shared/components/ui/Modal";
 import { StatusBadge } from "@/shared/components/ui/Badge";
 import { LoadingSkeleton } from "@/shared/components/LoadingSkeleton";
+import { loadPaymentReviewTab } from "./payment-review-tab-loader";
 import { InvoiceLogActionBadge, InvoiceLogMetaDetails } from "@/shared/components/ui/InvoiceLogBadges";
 import { buildUnifiedPaymentHistory } from "@/shared/lib/invoice-audit-log";
 import { HotelUpgradeSelector } from "./_components/HotelUpgradeSelector";
@@ -92,7 +93,7 @@ async function triggerDownloadInvoicePdf(payload: InvoicePdfData, filename?: str
 
 // Lazy-loaded components for fast initial bundle & load
 const PaymentReviewTab = dynamic(
-  () => import("./_components/PaymentReviewTab"),
+  loadPaymentReviewTab,
   {
     loading: () => (
       <div className="space-y-4 p-4">

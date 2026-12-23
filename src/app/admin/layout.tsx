@@ -12,6 +12,7 @@ import {
   getPendingReviewQueueWarmup,
   warmReviewQueue,
 } from "@/shared/lib/invoice-review-queue-cache";
+import { loadPaymentReviewTab } from "./pembayaran/laporan/payment-review-tab-loader";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { role, isAuthenticated, isLoading, isAdmin } = useSession();
@@ -41,6 +42,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const startWarmup = () => {
       if (cancelled || window.location.pathname !== "/admin/dashboard") return;
       void warmReviewQueue();
+      void loadPaymentReviewTab().catch(() => null);
     };
 
     startTimer = window.setTimeout(() => {
