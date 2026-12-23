@@ -1361,15 +1361,6 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                       variant="outline"
                       size="sm"
                       className="flex-1"
-                      onClick={() => router.push(`/admin/keberangkatan/${k.id}`)}
-                    >
-                      <Calendar className="mr-1.5 h-3.5 w-3.5 text-primary" />
-                      Itinerary
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="flex-1"
                       onClick={() => router.push(`/admin/manifest?paketId=${k.id}&from=paket-aktif`)}
                     >
                       <FileText className="mr-1.5 h-3.5 w-3.5" />

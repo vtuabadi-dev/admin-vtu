@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
         title: k.namaPaket,
         subtitle: k.kode,
         module: "keberangkatan",
-        link: `/admin/keberangkatan/${k.id}`,
+        link: `/admin/manifest?paketId=${k.id}`,
       });
     }
 
