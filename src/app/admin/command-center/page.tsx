@@ -369,7 +369,7 @@ export default function CommandCenterPage() {
                     <button
                       key={deadline.id}
                       className="w-full flex items-center gap-3 p-3 rounded-md border hover:bg-muted/50 text-left transition-colors"
-                      onClick={() => router.push(`/admin/keberangkatan/${kbrId}`)}
+                      onClick={() => router.push(`/admin/manifest?paketId=${kbrId}`)}
                     >
                       <div
                         className={cn(
@@ -426,7 +426,7 @@ export default function CommandCenterPage() {
                     <button
                       key={kbr.id}
                       className="w-full flex items-center gap-3 p-3 rounded-md border hover:bg-muted/50 text-left transition-colors"
-                      onClick={() => router.push(`/admin/keberangkatan/${kbr.id}`)}
+                      onClick={() => router.push(`/admin/manifest?paketId=${kbr.id}`)}
                     >
                       <div
                         className={cn(
@@ -507,7 +507,7 @@ export default function CommandCenterPage() {
                       <tr
                         key={kbr.id}
                         className="border-b cursor-pointer hover:bg-muted/50 transition-colors"
-                        onClick={() => router.push(`/admin/keberangkatan/${kbr.id}`)}
+                        onClick={() => router.push(`/admin/manifest?paketId=${kbr.id}`)}
                       >
                         <td className="p-3 align-middle">
                           <p className="text-sm font-medium">{kbr.paketUmroh?.namaPaket || "-"}</p>

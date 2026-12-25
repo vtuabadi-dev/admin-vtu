@@ -76,7 +76,7 @@ export function globalSearch(query: string, scope: SearchScope): GlobalSearchRes
         title: k.paketUmroh?.namaPaket || k.kode,
         subtitle: `${k.kode} · ${k.tanggalBerangkat}`,
         module: "keberangkatan",
-        link: `/admin/keberangkatan/${k.id}`,
+        link: `/admin/manifest?paketId=${k.id}`,
       });
     }
   });
