@@ -20,6 +20,7 @@ import {
   FileText,
   Download,
   Trash2,
+  ChevronDown,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/components/ui/Card";
 import { Button } from "@/shared/components/ui/Button";
@@ -135,6 +136,7 @@ export default function LaporanPembayaranPage() {
 
   // Group data
   const [groupData, setGroupData] = useState<GroupPaymentSummary | null>(null);
+  const [historyTypeFilter, setHistoryTypeFilter] = useState<"all" | "payment" | "invoice_log">("all");
 
   // Split config
   const [splitConfig, setSplitConfig] = useState<InvoiceSplitConfig | null>(null);
@@ -487,6 +489,13 @@ export default function LaporanPembayaranPage() {
       "desc"
     );
   }, [activePembayaran, groupData?.invoiceLogs]);
+
+  const filteredGroupHistory = useMemo(
+    () => historyTypeFilter === "all"
+      ? unifiedGroupHistory
+      : unifiedGroupHistory.filter((entry) => entry.recordType === historyTypeFilter),
+    [historyTypeFilter, unifiedGroupHistory]
+  );
 
   // Seed default jatuh tempo for Pembaruan Invoice when a group is loaded
   useEffect(() => {
@@ -1433,7 +1442,7 @@ export default function LaporanPembayaranPage() {
                   {/* CARD 2: RIWAYAT PEMBAYARAN & LOG PEMBARUAN INVOICE GROUP */}
                   <Card>
                     <CardHeader>
-                      <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <CardTitle className="text-sm">
                           {activeSplit
                             ? `Riwayat Pembayaran & Log Invoice â€” ${activeSplit.label}`
@@ -1451,11 +1460,32 @@ export default function LaporanPembayaranPage() {
                           </Button>
                         )}
                       </div>
+                      <div className="flex items-center gap-1 pt-2" role="group" aria-label="Filter riwayat invoice">
+                        {([
+                          ["all", "Semua"],
+                          ["payment", "Pembayaran"],
+                          ["invoice_log", "Log Invoice"],
+                        ] as const).map(([value, label]) => (
+                          <Button
+                            key={value}
+                            type="button"
+                            size="sm"
+                            variant={historyTypeFilter === value ? "secondary" : "ghost"}
+                            className="h-7 px-2 text-[10px]"
+                            aria-pressed={historyTypeFilter === value}
+                            onClick={() => setHistoryTypeFilter(value)}
+                          >
+                            {label}
+                          </Button>
+                        ))}
+                      </div>
                     </CardHeader>
                   <CardContent>
-                    {unifiedGroupHistory.length === 0 ? (
+                    {filteredGroupHistory.length === 0 ? (
                       <p className="text-sm text-muted-foreground py-8 text-center">
-                        Belum ada pembayaran maupun log pembaruan invoice untuk {activeSplit ? activeSplit.label : "group ini"}
+                        {unifiedGroupHistory.length === 0
+                          ? `Belum ada pembayaran maupun log pembaruan invoice untuk ${activeSplit ? activeSplit.label : "group ini"}`
+                          : "Tidak ada riwayat untuk filter ini."}
                       </p>
                     ) : (
                       <table className="w-full text-sm">
@@ -1468,7 +1498,7 @@ export default function LaporanPembayaranPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y">
-                          {unifiedGroupHistory.map((entry) => (
+                          {filteredGroupHistory.map((entry) => (
                             <tr
                               key={entry.id}
                               className={entry.isLogOnly ? "bg-indigo-500/[0.03]" : undefined}
@@ -1487,7 +1517,18 @@ export default function LaporanPembayaranPage() {
                                         </span>
                                       )}
                                     </div>
-                                    <InvoiceLogMetaDetails log={entry.rawLog} maxDiffs={2} />
+                                    <p className="line-clamp-1 text-[11px] text-muted-foreground" title={entry.description}>
+                                      {entry.description}
+                                    </p>
+                                    <details className="group/log-details">
+                                      <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10px] font-semibold text-indigo-700 hover:underline dark:text-indigo-300">
+                                        <ChevronDown className="h-3 w-3 transition-transform group-open/log-details:rotate-180" />
+                                        Detail log
+                                      </summary>
+                                      <div className="mt-2 rounded-md border bg-background p-2">
+                                        <InvoiceLogMetaDetails log={entry.rawLog} maxDiffs={6} />
+                                      </div>
+                                    </details>
                                   </div>
                                 ) : (
                                   <div className="space-y-0.5">
@@ -1500,12 +1541,8 @@ export default function LaporanPembayaranPage() {
                                   </div>
                                 )}
                               </td>
-                              <td className="py-2 text-right font-medium tabular-nums whitespace-nowrap align-top">
-                                {entry.isLogOnly ? (
-                                  <span className="text-xs text-muted-foreground">Rp 0</span>
-                                ) : (
-                                  formatCurrency(entry.cashInAmount)
-                                )}
+                              <td className={`py-2 text-right font-medium tabular-nums whitespace-nowrap align-top ${entry.isLogOnly ? "text-muted-foreground/60" : ""}`}>
+                                {entry.isLogOnly ? "Rp 0" : formatCurrency(entry.cashInAmount)}
                               </td>
                               <td className="py-2 text-center align-top">
                                 {entry.isLogOnly ? (
