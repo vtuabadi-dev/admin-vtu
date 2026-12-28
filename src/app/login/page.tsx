@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import {
   ArrowRight,
@@ -22,7 +23,6 @@ import { GSAPLink } from "@/shared/gsap/GSAPProvider";
 import { useAuthStore } from "@/stores/auth-store";
 import { useSession } from "@/shared/hooks/use-session";
 import { cn } from "@/shared/lib/utils";
-import { Modal } from "@/shared/components/ui/Modal";
 import styles from "./login.module.css";
 
 const portals = [
@@ -53,6 +53,7 @@ const portals = [
 ] as const;
 
 export default function LoginPage() {
+  const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
   const { login, loginError, clearError, isAuthenticated, role } = useSession();
 
@@ -64,7 +65,6 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
   const [activeMobileTab, setActiveMobileTab] = useState<"login" | "portals">("login");
   const [isIntroPending, setIsIntroPending] = useState(true);
 
@@ -342,9 +342,8 @@ export default function LoginPage() {
               <button
                 type="button"
                 className={styles.textButton}
-                onClick={() => setIsForgotPasswordOpen(true)}
+                onClick={() => router.push("/forgot-password")}
                 disabled={isSubmitting}
-                aria-haspopup="dialog"
               >
                 Lupa password?
               </button>
@@ -430,31 +429,6 @@ export default function LoginPage() {
         </aside>
       </section>
 
-      <Modal
-        open={isForgotPasswordOpen}
-        onClose={() => setIsForgotPasswordOpen(false)}
-        title="Bantuan lupa password"
-        description="Pemulihan password mandiri belum tersedia."
-        size="sm"
-      >
-        <div className="space-y-3 text-sm text-muted-foreground">
-          <p>
-            Halaman <span className="font-medium text-foreground">/reset-password</span> hanya
-            dapat digunakan setelah Anda berhasil masuk ke akun. Karena itu, halaman tersebut
-            tidak dapat dipakai dari kondisi lupa password di layar login ini.
-          </p>
-          <div className="rounded-lg border bg-muted/40 p-3">
-            <p className="font-semibold text-foreground">Langkah berikutnya</p>
-            <p className="mt-1">
-              Hubungi Super Admin melalui kanal internal yang biasa Anda gunakan untuk meminta
-              bantuan pemulihan akses akun.
-            </p>
-          </div>
-          <p className="text-xs">
-            Jangan mengirim password lama atau password baru melalui pesan.
-          </p>
-        </div>
-      </Modal>
     </main>
   );
 }

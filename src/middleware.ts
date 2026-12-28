@@ -4,6 +4,7 @@ import { checkRateLimit, rateLimitKey, getRateLimitConfig } from "@/server/lib/r
 
 const PUBLIC_PATHS = [
   "/login",
+  "/forgot-password",
   "/register",
   "/pendaftaran",
   "/buku-tamu",
@@ -11,6 +12,9 @@ const PUBLIC_PATHS = [
   "/reset-password",
   "/setup-password",
   "/api/auth",
+  "/api/password-reset/request",
+  "/api/password-reset/verify",
+  "/api/password-reset/complete",
   "/api/health",
   "/api/track",
   "/_next",
@@ -61,6 +65,11 @@ function addSecurityHeaders(response: NextResponse): NextResponse {
 }
 
 const STATE_CHANGING_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
+const PASSWORD_RESET_API_PATHS = new Set([
+  "/api/password-reset/request",
+  "/api/password-reset/verify",
+  "/api/password-reset/complete",
+]);
 
 function validateCsrf(req: NextRequest): boolean {
   // Skip CSRF check for non-mutating methods
@@ -102,6 +111,21 @@ export async function middleware(req: NextRequest) {
     if (!rl.allowed) {
       return addSecurityHeaders(
         NextResponse.json({ success: false, message: "Too many login attempts. Try again later." }, { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } })
+      );
+    }
+  }
+
+  if (PASSWORD_RESET_API_PATHS.has(pathname) && req.method === "POST") {
+    const rl = checkRateLimit(`password-reset:ip:${rateLimitKey(req)}`, {
+      windowMs: 15 * 60_000,
+      maxRequests: 20,
+    });
+    if (!rl.allowed) {
+      return addSecurityHeaders(
+        NextResponse.json(
+          { success: false, message: "Terlalu banyak percobaan. Silakan coba lagi nanti." },
+          { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)), "Cache-Control": "no-store" } }
+        )
       );
     }
   }
