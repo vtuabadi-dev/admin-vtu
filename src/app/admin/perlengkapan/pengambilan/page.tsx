@@ -17,6 +17,7 @@ import { Button } from "@/shared/components/ui/Button";
 import { Input } from "@/shared/components/ui/Input";
 import { Modal } from "@/shared/components/ui/Modal";
 import { cn, formatDateShort } from "@/shared/lib/utils";
+import { deriveEquipmentPickupStatus, getDefaultUniformSizeCode, SERAGAM_JADI_SEWING_FEE_IDR } from "@/shared/lib/equipment-pickup";
 
 interface GudangItem {
   id: string;
@@ -35,6 +36,9 @@ interface JamaahPerlengkapan {
   nomorTelepon: string;
   nomorPaspor: string;
   statusPerlengkapan: string;
+  packageIncludesEquipment: boolean;
+  hasAddon: boolean;
+  allowedBarangIds: string[];
   tanggalAmbilPerlengkapan: string | null;
   catatanPerlengkapan: string | null;
   groupName: string;
@@ -114,12 +118,27 @@ export default function PengambilanPerlengkapanPage() {
   // Checklist / Update Modal
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [selectedJamaah, setSelectedJamaah] = useState<JamaahPerlengkapan | null>(null);
-  const [editStatus, setEditStatus] = useState<string>("BELUM_AMBIL");
   const [editTanggal, setEditTanggal] = useState<string>("");
   const [editCatatan, setEditCatatan] = useState<string>("");
   const [itemCheckState, setItemCheckState] = useState<Record<string, boolean>>({});
   const [itemSizeState, setItemSizeState] = useState<Record<string, string>>({});
   const [submittingEdit, setSubmittingEdit] = useState(false);
+  const eligibleChecklistItems = useMemo(() => {
+    if (!selectedJamaah) return [];
+    const allowed = new Set(selectedJamaah.allowedBarangIds || []);
+    const isFemale = selectedJamaah.jenisKelamin?.toUpperCase().includes("P");
+    return masterItems.filter((item) =>
+      allowed.has(item.id) &&
+      item.tipePengambilan !== "SERENTAK_HARI_H" &&
+      !(isFemale && item.genderTarget === "LAKI_LAKI") &&
+      !(!isFemale && item.genderTarget === "PEREMPUAN")
+    );
+  }, [masterItems, selectedJamaah]);
+  const computedEditStatus = deriveEquipmentPickupStatus({
+    packageIncludesEquipment: selectedJamaah?.packageIncludesEquipment ?? true,
+    hasAddon: selectedJamaah?.hasAddon ?? false,
+    itemStatuses: eligibleChecklistItems.map((item) => itemCheckState[item.id] ? "SUDAH" : "BELUM"),
+  });
 
   const loadData = useCallback(async () => {
     const requestId = ++loadRequestIdRef.current;
@@ -184,7 +203,6 @@ export default function PengambilanPerlengkapanPage() {
 
   const handleOpenEdit = (j: JamaahPerlengkapan) => {
     setSelectedJamaah(j);
-    setEditStatus(j.statusPerlengkapan || "BELUM_AMBIL");
     const defaultDate = (new Date().toISOString().split("T")[0] as string);
     const existingDate = j.tanggalAmbilPerlengkapan
       ? (new Date(j.tanggalAmbilPerlengkapan).toISOString().split("T")[0] as string)
@@ -196,11 +214,15 @@ export default function PengambilanPerlengkapanPage() {
     const checks: Record<string, boolean> = {};
     const sizes: Record<string, string> = {};
     const checklist = (j as any).checklist || [];
-    for (const item of (masterItems || [])) {
+    const allowedIds = new Set(j.allowedBarangIds || []);
+    for (const item of (masterItems || []).filter((candidate) => allowedIds.has(candidate.id))) {
       const match = checklist.find((c: any) => c?.barangId === item.id);
       checks[item.id] = match ? match.status === "SUDAH" : j.statusPerlengkapan === "SUDAH_AMBIL";
       if (match?.kodeUkuran) {
         sizes[item.id] = match.kodeUkuran;
+      } else if (item.code.startsWith("SRG") || /seragam|batik/i.test(item.name)) {
+        const defaultSize = getDefaultUniformSizeCode((item.ukuran || []).map((size) => size.kodeUkuran));
+        if (defaultSize) sizes[item.id] = defaultSize;
       }
     }
     setItemCheckState(checks);
@@ -211,18 +233,6 @@ export default function PengambilanPerlengkapanPage() {
   const toggleItemCheck = (itemId: string) => {
     const updated = { ...itemCheckState, [itemId]: !itemCheckState[itemId] };
     setItemCheckState(updated);
-
-    // Auto calculate status if not manually set to TANPA
-    if (editStatus !== "TANPA") {
-      const totalChecked = Object.values(updated).filter(Boolean).length;
-      if (totalChecked === masterItems.length) {
-        setEditStatus("SUDAH_AMBIL");
-      } else if (totalChecked > 0) {
-        setEditStatus("SEBAGIAN");
-      } else {
-        setEditStatus("BELUM_AMBIL");
-      }
-    }
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -231,7 +241,7 @@ export default function PengambilanPerlengkapanPage() {
 
     try {
       setSubmittingEdit(true);
-      const itemsPayload = masterItems.map((m) => ({
+      const itemsPayload = eligibleChecklistItems.map((m) => ({
         barangId: m.id,
         kodeUkuran: itemSizeState[m.id] || undefined,
         status: itemCheckState[m.id] ? "SUDAH" : "BELUM",
@@ -243,9 +253,9 @@ export default function PengambilanPerlengkapanPage() {
         body: JSON.stringify({
           jamaahId: selectedJamaah.id,
           gudangId: selectedGudangId,
-          statusPerlengkapan: editStatus,
+          statusPerlengkapan: computedEditStatus,
           tanggalAmbilPerlengkapan:
-            editStatus === "SUDAH_AMBIL" || editStatus === "SEBAGIAN" ? editTanggal : null,
+            computedEditStatus === "SUDAH_AMBIL" || computedEditStatus === "SEBAGIAN" ? editTanggal : null,
           catatanPerlengkapan: editCatatan,
           items: itemsPayload,
         }),
@@ -259,6 +269,7 @@ export default function PengambilanPerlengkapanPage() {
 
       setEditModalOpen(false);
       loadData();
+      if (json.billingWarning) alert(json.billingWarning);
     } catch (err: any) {
       alert("Terjadi kesalahan: " + err.message);
     } finally {
@@ -477,7 +488,13 @@ export default function PengambilanPerlengkapanPage() {
               ) : (
                 filteredJamaah.map((j, idx) => {
                   const checklist = j.checklist || [];
-                  const activeMasterItems = (masterItems || []).filter((it) => it.tipePengambilan !== "SERENTAK_HARI_H");
+                  const allowed = new Set(j.allowedBarangIds || []);
+                  const isFemale = j.jenisKelamin?.toUpperCase().includes("P");
+                  const activeMasterItems = masterItems.filter((item) =>
+                    allowed.has(item.id) && item.tipePengambilan !== "SERENTAK_HARI_H" &&
+                    !(isFemale && item.genderTarget === "LAKI_LAKI") &&
+                    !(!isFemale && item.genderTarget === "PEREMPUAN")
+                  );
                   const itemsCheckedCount = checklist.filter((c) => c?.status === "SUDAH" && activeMasterItems.some((a) => a.id === c?.barangId)).length;
                   const totalMaster = activeMasterItems.length;
 
@@ -527,13 +544,9 @@ export default function PengambilanPerlengkapanPage() {
                           : "-"}
                       </td>
                       <td className="px-4 py-3 text-center">
-                        {j.statusPerlengkapan === "TANPA" ? (
-                          <span className="text-stone-400">-</span>
-                        ) : (
-                          <span className="font-mono font-bold text-xs bg-stone-100 dark:bg-stone-800 px-2 py-0.5 rounded text-stone-700 dark:text-stone-300">
-                            {itemsCheckedCount}/{totalMaster}
-                          </span>
-                        )}
+                        <span className="font-mono font-bold text-xs bg-stone-100 dark:bg-stone-800 px-2 py-0.5 rounded text-stone-700 dark:text-stone-300">
+                          {itemsCheckedCount}/{totalMaster}
+                        </span>
                       </td>
                       <td className="px-4 py-3 text-stone-500 text-[11px] max-w-xs">
                         {(() => {
@@ -544,11 +557,11 @@ export default function PengambilanPerlengkapanPage() {
                             <div className="space-y-1">
                               {isJadi ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                                  Seragam Jadi ({seragamItem.kodeUkuran}) • +100rb
+                                  Seragam Jadi ({seragamItem.kodeUkuran}) · +Rp {SERAGAM_JADI_SEWING_FEE_IDR.toLocaleString("id-ID")} ongkos jahit
                                 </span>
                               ) : isKain ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-                                  Bahan Kain • Rp 0
+                                  Bahan Kain · tanpa ongkos jahit
                                 </span>
                               ) : null}
                               {j.catatanPerlengkapan && (
@@ -640,61 +653,23 @@ export default function PengambilanPerlengkapanPage() {
               </p>
             </div>
 
-            {/* Status Selection */}
-            <div>
-              <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
-                Status Pengambilan Utama
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditStatus("TANPA")}
-                  className={cn(
-                    "py-2 px-2 text-xs font-black rounded-lg border transition-all text-center",
-                    editStatus === "TANPA"
-                      ? "bg-black text-white border-stone-900 shadow-sm ring-2 ring-stone-400"
-                      : "bg-stone-50 dark:bg-stone-800 text-stone-600 dark:text-stone-400 border-stone-200"
-                  )}
-                >
-                  TANPA
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditStatus("BELUM_AMBIL")}
-                  className={cn(
-                    "py-2 px-2 text-xs font-bold rounded-lg border transition-all text-center",
-                    editStatus === "BELUM_AMBIL"
-                      ? "bg-amber-500 text-white border-amber-600 shadow-sm ring-2 ring-amber-300"
-                      : "bg-stone-50 dark:bg-stone-800 text-stone-600 dark:text-stone-400 border-stone-200"
-                  )}
-                >
-                  BELUM AMBIL
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditStatus("SEBAGIAN")}
-                  className={cn(
-                    "py-2 px-2 text-xs font-black rounded-lg border transition-all text-center",
-                    editStatus === "SEBAGIAN"
-                      ? "bg-yellow-400 text-stone-950 border-yellow-500 shadow-sm ring-2 ring-stone-900"
-                      : "bg-stone-50 dark:bg-stone-800 text-stone-600 dark:text-stone-400 border-stone-200"
-                  )}
-                >
-                  AMBIL SEBAGIAN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditStatus("SUDAH_AMBIL")}
-                  className={cn(
-                    "py-2 px-2 text-xs font-bold rounded-lg border transition-all text-center",
-                    editStatus === "SUDAH_AMBIL"
-                      ? "bg-emerald-600 text-white border-emerald-700 shadow-sm ring-2 ring-emerald-300"
-                      : "bg-stone-50 dark:bg-stone-800 text-stone-600 dark:text-stone-400 border-stone-200"
-                  )}
-                >
-                  SUDAH AMBIL
-                </button>
+            <div className="flex items-center justify-between rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 dark:border-stone-700 dark:bg-stone-900">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-stone-500 dark:text-stone-400">Status Pengambilan Utama · otomatis</p>
+                <p className="mt-0.5 text-xs text-stone-600 dark:text-stone-300">
+                  {selectedJamaah && !selectedJamaah.packageIncludesEquipment && !selectedJamaah.hasAddon
+                    ? "Paket tanpa perlengkapan dan belum ada add-on aktif."
+                    : "Status dihitung dari item yang dipilih di bawah."}
+                </p>
               </div>
+              <span className={cn(
+                "shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black",
+                computedEditStatus === "TANPA" ? "bg-stone-900 text-white" :
+                computedEditStatus === "SUDAH_AMBIL" ? "bg-emerald-600 text-white" :
+                computedEditStatus === "SEBAGIAN" ? "bg-yellow-300 text-stone-950" : "bg-amber-500 text-white"
+              )}>
+                {computedEditStatus.replace("_", " ")}
+              </span>
             </div>
 
             {/* Checklist of Master Items */}
@@ -708,9 +683,8 @@ export default function PengambilanPerlengkapanPage() {
                     type="button"
                     onClick={() => {
                       const allTrue: Record<string, boolean> = {};
-                      masterItems.forEach((m) => (allTrue[m.id] = true));
+                      eligibleChecklistItems.forEach((m) => (allTrue[m.id] = true));
                       setItemCheckState(allTrue);
-                      setEditStatus("SUDAH_AMBIL");
                     }}
                     className="text-emerald-600 font-bold hover:underline"
                   >
@@ -721,9 +695,8 @@ export default function PengambilanPerlengkapanPage() {
                     type="button"
                     onClick={() => {
                       const allFalse: Record<string, boolean> = {};
-                      masterItems.forEach((m) => (allFalse[m.id] = false));
+                      eligibleChecklistItems.forEach((m) => (allFalse[m.id] = false));
                       setItemCheckState(allFalse);
-                      setEditStatus("BELUM_AMBIL");
                     }}
                     className="text-stone-500 font-bold hover:underline"
                   >
@@ -733,7 +706,7 @@ export default function PengambilanPerlengkapanPage() {
               </div>
 
               <div className="space-y-1.5 max-h-56 overflow-y-auto p-2 bg-stone-50 dark:bg-stone-900 rounded-lg border border-stone-200 dark:border-stone-800">
-                {masterItems
+                {eligibleChecklistItems
                   .filter((item) => {
                     // Exclude Hari H items from Admin pre-departure checklist form
                     if (item.tipePengambilan === "SERENTAK_HARI_H") return false;
@@ -743,10 +716,6 @@ export default function PengambilanPerlengkapanPage() {
                     if (isFemale && item.genderTarget === "LAKI_LAKI") return false;
                     if (!isFemale && item.genderTarget === "PEREMPUAN") return false;
 
-                    // If TANPA status, only show Universal Mandatory items
-                    if (editStatus === "TANPA" && item.sifatPerlengkapan !== "UMUM_WAJIB") {
-                      return false;
-                    }
                     return true;
                   })
                   .map((item) => {
@@ -804,8 +773,8 @@ export default function PengambilanPerlengkapanPage() {
                                   const isSeragam = item.code.startsWith("SRG") || /seragam|batik/i.test(item.name);
                                   const feeLabel = isSeragam
                                     ? u.kodeUkuran === "KAIN"
-                                      ? " (Bahan Kain - Rp 0)"
-                                      : " (+ Rp 100.000 Ongkos Jahit)"
+                                      ? " (Bahan Kain)"
+                                      : ` (+Rp ${SERAGAM_JADI_SEWING_FEE_IDR.toLocaleString("id-ID")} ongkos jahit)`
                                     : "";
                                   return (
                                     <option key={u.id} value={u.kodeUkuran}>
@@ -824,8 +793,8 @@ export default function PengambilanPerlengkapanPage() {
                                 )}
                               >
                                 {itemSizeState[item.id] === "KAIN"
-                                  ? "Bahan Kain (Standar - Rp 0)"
-                                  : "+ Rp 100.000 Ongkos Jahit Seragam Jadi"}
+                                  ? "Bahan Kain (tanpa ongkos jahit)"
+                                  : `Seragam jadi (+Rp ${SERAGAM_JADI_SEWING_FEE_IDR.toLocaleString("id-ID")} ongkos jahit)`}
                               </span>
                             )}
                           </div>

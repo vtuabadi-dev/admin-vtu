@@ -6,6 +6,7 @@ import {
   resolveRoomUpgradeUnitPrice,
 } from "@/shared/lib/billing-ssot";
 import type { Invoice, InvoiceItem, StatusInvoice, StatusItemInvoice } from "@/shared/types";
+import { calculateInvoiceItemAmount } from "@/shared/lib/equipment-pickup";
 
 function mapInvoice(row: any): Invoice {
   return {
@@ -272,6 +273,7 @@ export const invoiceRepo = {
   },
 
   async addItem(invoiceId: string, item: Omit<InvoiceItem, "id" | "invoiceId">) {
+    const jumlah = calculateInvoiceItemAmount(item.qty, item.hargaSatuan);
     await prisma.invoiceItem.create({
       data: {
         invoiceId,
@@ -279,7 +281,7 @@ export const invoiceRepo = {
         deskripsi: item.deskripsi,
         qty: item.qty,
         hargaSatuan: item.hargaSatuan,
-        jumlah: item.qty * item.hargaSatuan,
+        jumlah,
         status: item.status ?? "active",
       },
     });
