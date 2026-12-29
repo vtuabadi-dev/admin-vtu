@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { auth } from "@/server/auth";
 import { prisma } from "@/server/db/client";
 import { invoiceRepo } from "@/server/repositories";
+import { getPackagePickupLifecycle } from "@/shared/lib/package-lifecycle";
 
 export async function GET(request: NextRequest) {
   const session = await auth();
@@ -12,21 +13,31 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = request.nextUrl;
   const paketId = searchParams.get("paketId") || undefined;
+  const packageStatusFilter = searchParams.get("packageStatus");
   const statusFilter = searchParams.get("status") || undefined;
   const search = searchParams.get("search") || undefined;
 
   try {
     // Packages for dropdown filter
-    const packages = await prisma.keberangkatan.findMany({
+    const packageRows = await prisma.keberangkatan.findMany({
       select: {
         id: true,
         namaPaket: true,
         kodeIndividu: true,
         tanggalBerangkat: true,
+        tanggalPulang: true,
         status: true,
       },
       orderBy: { tanggalBerangkat: "desc" },
     });
+    const packages = packageRows.map((pkg) => ({
+      ...pkg,
+      pickupLifecycle: getPackagePickupLifecycle(pkg),
+    }));
+    const lifecycleFilteredPackageIds =
+      packageStatusFilter === "active" || packageStatusFilter === "archived"
+        ? packages.filter((pkg) => pkg.pickupLifecycle === packageStatusFilter).map((pkg) => pkg.id)
+        : null;
 
     // Active warehouse list
     const gudangList = await prisma.masterGudang.findMany({
@@ -55,7 +66,14 @@ export async function GET(request: NextRequest) {
       status: { not: "batal" },
     };
 
-    if (paketId && paketId !== "all") {
+    if (lifecycleFilteredPackageIds) {
+      const requestedPackageIds = paketId && paketId !== "all"
+        ? lifecycleFilteredPackageIds.includes(paketId) ? [paketId] : []
+        : lifecycleFilteredPackageIds;
+      where.group = {
+        paketKeberangkatanId: { in: requestedPackageIds },
+      };
+    } else if (paketId && paketId !== "all") {
       where.group = {
         paketKeberangkatanId: paketId,
       };

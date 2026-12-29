@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   PackageCheck,
   Search,
@@ -80,9 +80,13 @@ interface PackageItem {
   kodeKeberangkatan?: string;
   kodeIndividu?: string;
   tanggalBerangkat?: string;
+  tanggalPulang?: string;
   tanggalKeberangkatan?: string;
   status: string;
+  pickupLifecycle: "active" | "archived" | "cancelled";
 }
+
+type PackageStatusFilter = "active" | "archived";
 
 export default function PengambilanPerlengkapanPage() {
   const [packages, setPackages] = useState<PackageItem[]>([]);
@@ -100,6 +104,9 @@ export default function PengambilanPerlengkapanPage() {
 
   // Filters & Warehouse Selector
   const [selectedPaketId, setSelectedPaketId] = useState<string>("all");
+  const [packageStatusFilter, setPackageStatusFilter] = useState<PackageStatusFilter>("active");
+  const packageStatusFilterRef = useRef<PackageStatusFilter>("active");
+  const loadRequestIdRef = useRef(0);
   const [selectedGudangId, setSelectedGudangId] = useState<string>("");
   const [selectedStatusTab, setSelectedStatusTab] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
@@ -115,9 +122,11 @@ export default function PengambilanPerlengkapanPage() {
   const [submittingEdit, setSubmittingEdit] = useState(false);
 
   const loadData = useCallback(async () => {
+    const requestId = ++loadRequestIdRef.current;
     try {
       setLoading(true);
       const params = new URLSearchParams();
+      params.set("packageStatus", packageStatusFilter);
       if (selectedPaketId && selectedPaketId !== "all") params.append("paketId", selectedPaketId);
       if (search) params.append("search", search);
 
@@ -125,8 +134,18 @@ export default function PengambilanPerlengkapanPage() {
       if (!res.ok) throw new Error("Gagal memuat data pengambilan perlengkapan");
 
       const json = await res.json();
+      if (requestId !== loadRequestIdRef.current) return;
       if (json.success && json.data) {
-        setPackages(json.data.packages || []);
+        const nextPackages: PackageItem[] = json.data.packages || [];
+        setPackages(nextPackages);
+        const allowedPackages = nextPackages.filter(
+          (pkg) => pkg.pickupLifecycle === packageStatusFilterRef.current
+        );
+        setSelectedPaketId((current) => {
+          if (current === "all" && allowedPackages.length > 0) return current;
+          if (current && allowedPackages.some((pkg) => pkg.id === current)) return current;
+          return allowedPackages[0]?.id || "";
+        });
         const gList = json.data.gudangList || [];
         setGudangList(gList);
         if (gList.length > 0) {
@@ -137,15 +156,31 @@ export default function PengambilanPerlengkapanPage() {
         setStats(json.data.stats || { total: 0, tanpa: 0, belumAmbil: 0, sebagian: 0, sudahAmbil: 0 });
       }
     } catch (err: any) {
-      console.error(err);
+      if (requestId === loadRequestIdRef.current) console.error(err);
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestIdRef.current) setLoading(false);
     }
-  }, [selectedPaketId, search]);
+  }, [selectedPaketId, packageStatusFilter, search]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const filteredPackages = useMemo(
+    () => packages.filter((pkg) => pkg.pickupLifecycle === packageStatusFilter),
+    [packages, packageStatusFilter]
+  );
+
+  const handlePackageStatusChange = (nextFilter: PackageStatusFilter) => {
+    packageStatusFilterRef.current = nextFilter;
+    const nextPackages = packages.filter((pkg) => pkg.pickupLifecycle === nextFilter);
+    setPackageStatusFilter(nextFilter);
+    setSelectedPaketId((current) => {
+      if (current === "all" && nextPackages.length > 0) return current;
+      if (current && nextPackages.some((pkg) => pkg.id === current)) return current;
+      return nextPackages[0]?.id || "";
+    });
+  };
 
   const handleOpenEdit = (j: JamaahPerlengkapan) => {
     setSelectedJamaah(j);
@@ -363,17 +398,35 @@ export default function PengambilanPerlengkapanPage() {
 
       {/* Filter Controls Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3 bg-stone-50 dark:bg-stone-850 p-3 rounded-xl border border-stone-200 dark:border-stone-700/60">
+        <div className="w-full sm:w-64">
+          <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+            Filter Status Paket
+          </label>
+          <select
+            value={packageStatusFilter}
+            onChange={(e) => handlePackageStatusChange(e.target.value as PackageStatusFilter)}
+            className="w-full text-xs font-semibold p-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
+          >
+            <option value="active">Aktif</option>
+            <option value="archived">Arsip / Sudah Berangkat</option>
+          </select>
+        </div>
+
         <div className="w-full sm:w-72">
           <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
-            Pilih Paket Keberangkatan
+            PILIH PAKET KEBERANGKATAN
           </label>
           <select
             value={selectedPaketId}
             onChange={(e) => setSelectedPaketId(e.target.value)}
             className="w-full text-xs font-semibold p-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
           >
-            <option value="all">Semua Paket Keberangkatan</option>
-            {packages.map((pkg) => (
+            {filteredPackages.length > 0 ? (
+              <option value="all">Semua Paket Keberangkatan</option>
+            ) : (
+              <option value="" disabled>Tidak ada paket pada status ini</option>
+            )}
+            {filteredPackages.map((pkg) => (
               <option key={pkg.id} value={pkg.id}>
                 {pkg.namaPaket} ({formatDateShort(pkg.tanggalBerangkat || pkg.tanggalKeberangkatan)})
               </option>

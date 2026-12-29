@@ -21,6 +21,40 @@ export interface PackageLifecycleDates {
   driveFolderIds?: any;
 }
 
+export type PackagePickupLifecycle = "active" | "archived" | "cancelled";
+
+/**
+ * Lifecycle bucket used by package-based operational pickup filters.
+ * A package becomes archived/departed once its departure day has arrived,
+ * while completed/returned packages follow the shared archive rules above.
+ */
+export function getPackagePickupLifecycle(pkg: PackageLifecycleDates): PackagePickupLifecycle {
+  if (!pkg) return "active";
+
+  const statusLower = (pkg.status || "").toLowerCase().trim();
+  if (["cancelled", "canceled", "dibatalkan"].includes(statusLower)) {
+    return "cancelled";
+  }
+
+  if (["departed", "berangkat", "completed", "selesai", "archived", "arsip"].includes(statusLower)) {
+    return "archived";
+  }
+
+  if (isPackageArchived(pkg)) return "archived";
+
+  if (pkg.tanggalBerangkat) {
+    const departureDate = new Date(pkg.tanggalBerangkat);
+    if (!isNaN(departureDate.getTime())) {
+      const departureMidnight = toMidnightDate(departureDate);
+      if (departureMidnight.getTime() <= getStartOfToday().getTime()) {
+        return "archived";
+      }
+    }
+  }
+
+  return "active";
+}
+
 /**
  * Normalizes any Date or ISO string into a local Date with time set to 00:00:00
  */

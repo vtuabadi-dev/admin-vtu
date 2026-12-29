@@ -6,6 +6,7 @@ import {
   isPackageSeatFull,
   isEligibleForKatalog,
   getStartOfToday,
+  getPackagePickupLifecycle,
 } from "../package-lifecycle";
 
 describe("ADR-0031 Package Lifecycle & Catalog Eligibility", () => {
@@ -59,6 +60,23 @@ describe("ADR-0031 Package Lifecycle & Catalog Eligibility", () => {
       };
       expect(isPackageInProgress(futurePkg)).toBe(false);
       expect(isPackageUpcoming(futurePkg)).toBe(true);
+    });
+  });
+
+  describe("getPackagePickupLifecycle", () => {
+    it("keeps future scheduled/preparing packages active", () => {
+      expect(getPackagePickupLifecycle({ status: "scheduled", tanggalBerangkat: addDays(1) })).toBe("active");
+      expect(getPackagePickupLifecycle({ status: "preparing", tanggalBerangkat: addDays(1) })).toBe("active");
+    });
+
+    it("classifies departure day and departed/archive statuses as archived", () => {
+      expect(getPackagePickupLifecycle({ status: "ready", tanggalBerangkat: addDays(0) })).toBe("archived");
+      expect(getPackagePickupLifecycle({ status: "departed", tanggalBerangkat: addDays(2) })).toBe("archived");
+      expect(getPackagePickupLifecycle({ status: "ARCHIVED", tanggalBerangkat: addDays(2) })).toBe("archived");
+    });
+
+    it("excludes cancelled packages from both active and archive choices", () => {
+      expect(getPackagePickupLifecycle({ status: "CANCELLED", tanggalBerangkat: addDays(2) })).toBe("cancelled");
     });
   });
 
