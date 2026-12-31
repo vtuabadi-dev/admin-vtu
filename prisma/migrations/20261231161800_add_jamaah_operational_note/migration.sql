@@ -1,1 +1,1 @@
-﻿ALTER TABLE "jamaah" ADD COLUMN "catatanOperasional" TEXT;
+ALTER TABLE "jamaah" ADD COLUMN "catatanOperasional" TEXT;
