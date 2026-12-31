@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import { Calendar, CalendarDays, Hotel, Search, Trash2, Info, Copy, Check, Pencil, FileText, UserCheck, UserPlus, FileSpreadsheet, Upload, Download, Loader2, Archive, Plane } from "lucide-react";
+import { useEffect, useState, useMemo, useRef } from "react";
+import { Calendar, CalendarDays, Hotel, Search, Trash2, Info, Copy, Check, Pencil, FileText, UserCheck, UserPlus, FileSpreadsheet, Upload, Download, Loader2, Archive, Plane, MessageSquareText } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/shared/components/ui/Modal";
@@ -34,6 +34,16 @@ const BULAN_LABEL: Record<number, string> = {
   9: "September", 10: "Oktober", 11: "November", 12: "Desember",
 };
 
+interface PackageJamaahNote {
+  id: string;
+  registrationId: string;
+  nomorPeserta: string;
+  namaLengkap: string;
+  catatan: string;
+  groupName: string;
+  groupCode: string;
+}
+
 export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip" }) {
   const storeIsLoaded = useOperationalStore((s) => s.isLoaded);
   const storeKbrList = useOperationalStore((s) => s.keberangkatanList);
@@ -49,6 +59,11 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [provisioningId, setProvisioningId] = useState<string | null>(null);
   const [togglingKatalogId, setTogglingKatalogId] = useState<string | null>(null);
+  const [notesPackage, setNotesPackage] = useState<Keberangkatan | null>(null);
+  const [packageNotes, setPackageNotes] = useState<PackageJamaahNote[]>([]);
+  const [loadingPackageNotes, setLoadingPackageNotes] = useState(false);
+  const [packageNotesError, setPackageNotesError] = useState<string | null>(null);
+  const notesRequestIdRef = useRef(0);
 
   // Variant Modal State untuk Publikasi Katalog & Pendaftaran
   const [variantModalGroup, setVariantModalGroup] = useState<{
@@ -78,6 +93,26 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
       alert("Gagal mengunduh template: " + (err?.message || "Kesalahan jaringan"));
     } finally {
       setDownloadingTemplate(false);
+    }
+  };
+
+  const handleOpenPackageNotes = async (pkg: Keberangkatan) => {
+    const requestId = ++notesRequestIdRef.current;
+    setNotesPackage(pkg);
+    setPackageNotes([]);
+    setPackageNotesError(null);
+    setLoadingPackageNotes(true);
+    try {
+      const response = await fetch(`/api/manifests/catatan-jamaah?keberangkatanId=${encodeURIComponent(pkg.id)}`, { cache: "no-store" });
+      const json = await response.json();
+      if (!response.ok || !json.success) throw new Error(json.message || "Gagal memuat rekap catatan jamaah");
+      if (requestId === notesRequestIdRef.current) setPackageNotes(json.data || []);
+    } catch (error) {
+      if (requestId === notesRequestIdRef.current) {
+        setPackageNotesError(error instanceof Error ? error.message : "Gagal memuat rekap catatan jamaah");
+      }
+    } finally {
+      if (requestId === notesRequestIdRef.current) setLoadingPackageNotes(false);
     }
   };
 
@@ -1356,15 +1391,24 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
                   </div>
 
                   {/* Action */}
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
                     <Button
                       variant="outline"
                       size="sm"
-                      className="flex-1"
+                      className="min-w-[104px] flex-1"
                       onClick={() => router.push(`/admin/manifest?paketId=${k.id}&from=paket-aktif`)}
                     >
                       <FileText className="mr-1.5 h-3.5 w-3.5" />
                       Manifest
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-w-[104px] flex-1"
+                      onClick={() => handleOpenPackageNotes(k)}
+                    >
+                      <MessageSquareText className="mr-1.5 h-3.5 w-3.5" />
+                      Catatan
                     </Button>
                     <Button
                       variant="outline"
@@ -1396,6 +1440,44 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
         })}
         </div>
       )}
+      <Modal
+        open={!!notesPackage}
+        onClose={() => setNotesPackage(null)}
+        title={notesPackage ? `Rekap Catatan Jamaah — ${notesPackage.namaPaket}` : "Rekap Catatan Jamaah"}
+        description="Daftar jamaah pada paket ini yang memiliki catatan operasional."
+        size="lg"
+      >
+        <div className="max-h-[65vh] space-y-2 overflow-y-auto py-1">
+          {loadingPackageNotes ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">Memuat catatan jamaah...</div>
+          ) : packageNotesError ? (
+            <div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-center">
+              <p className="text-sm text-destructive">{packageNotesError}</p>
+              <Button variant="outline" size="sm" onClick={() => { if (notesPackage) void handleOpenPackageNotes(notesPackage); }}>
+                Coba Lagi
+              </Button>
+            </div>
+          ) : packageNotes.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+              Belum ada catatan jamaah pada paket ini.
+            </div>
+          ) : (
+            packageNotes.map((note) => (
+              <article key={note.id} className="rounded-lg border border-border bg-card p-3">
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                  <div className="font-semibold text-foreground">{note.namaLengkap}</div>
+                  <div className="font-mono text-[10px] text-muted-foreground">{note.registrationId || note.nomorPeserta}</div>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{note.catatan}</p>
+                <p className="mt-2 text-[10px] text-muted-foreground">{note.groupName} · {note.groupCode}</p>
+              </article>
+            ))
+          )}
+        </div>
+        <div className="flex justify-end border-t border-border pt-3">
+          <Button variant="outline" onClick={() => setNotesPackage(null)}>Tutup</Button>
+        </div>
+      </Modal>
       {/* Modal Pengaturan Varian Paket untuk Publikasi Katalog & Form Pendaftaran */}
       <Modal
         open={!!variantModalGroup}

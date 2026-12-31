@@ -35,6 +35,7 @@ function mapJamaah(row: any): Jamaah {
     statusPerlengkapan: row.statusPerlengkapan || "BELUM_AMBIL",
     tanggalAmbilPerlengkapan: row.tanggalAmbilPerlengkapan ? row.tanggalAmbilPerlengkapan.toISOString() : null,
     catatanPerlengkapan: row.catatanPerlengkapan || null,
+    catatanOperasional: row.catatanOperasional || null,
     isKeretaCepat: row.isKeretaCepat ?? undefined,
     isCityTourThoif: row.isCityTourThoif ?? undefined,
     hotelMekkah: row.hotelMekkah,
@@ -197,6 +198,7 @@ export const jamaahRepo = {
       updateData.tanggalAmbilPerlengkapan = data.tanggalAmbilPerlengkapan ? new Date(data.tanggalAmbilPerlengkapan) : null;
     }
     if (data.catatanPerlengkapan !== undefined) updateData.catatanPerlengkapan = data.catatanPerlengkapan;
+    if (data.catatanOperasional !== undefined) updateData.catatanOperasional = data.catatanOperasional;
     if (data.hotelMekkah !== undefined) updateData.hotelMekkah = data.hotelMekkah;
     if (data.hotelMadinah !== undefined) updateData.hotelMadinah = data.hotelMadinah;
     if (data.isKeretaCepat !== undefined) updateData.isKeretaCepat = data.isKeretaCepat;

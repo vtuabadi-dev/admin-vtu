@@ -163,6 +163,7 @@ export interface Jamaah {
   statusPerlengkapan?: "TANPA" | "BELUM_AMBIL" | "SEBAGIAN" | "SUDAH_AMBIL" | string;
   tanggalAmbilPerlengkapan?: string | null;
   catatanPerlengkapan?: string | null;
+  catatanOperasional?: string | null;
   isKeretaCepat?: boolean;
   isCityTourThoif?: boolean;
   /** Hotel assignment — determines manifest grouping */

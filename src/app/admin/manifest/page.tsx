@@ -22,6 +22,7 @@ import {
   Layers,
   CreditCard,
   RefreshCw,
+  MessageSquareText,
 } from "lucide-react";
 import { Card, CardContent } from "@/shared/components/ui/Card";
 import { Button } from "@/shared/components/ui/Button";
@@ -862,6 +863,10 @@ function ManifestPageContent() {
   const [keberangkatanList, setKeberangkatanList] = useState<Keberangkatan[]>(storeKeberangkatan);
   const [groups, setGroups] = useState<RegistrationGroup[]>(storeGroups);
   const [allJamaah, setAllJamaah] = useState<Jamaah[]>(storeJamaah);
+  const [jamaahForNote, setJamaahForNote] = useState<Jamaah | null>(null);
+  const [jamaahNoteDraft, setJamaahNoteDraft] = useState("");
+  const [savingJamaahNote, setSavingJamaahNote] = useState(false);
+  const [jamaahNoteError, setJamaahNoteError] = useState<string | null>(null);
   const [selectedKeberangkatan, setSelectedKeberangkatan] = useState<string>(urlPaketId);
   const [selectedMonthTab, setSelectedMonthTab] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -932,6 +937,30 @@ function ManifestPageContent() {
   }, [urlType]);
 
   const [hasAutoSelected, setHasAutoSelected] = useState(false);
+
+  const handleSaveJamaahNote = async () => {
+    if (!jamaahForNote) return;
+    setSavingJamaahNote(true);
+    setJamaahNoteError(null);
+    try {
+      const response = await fetch("/api/manifests/catatan-jamaah", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jamaahId: jamaahForNote.id, catatan: jamaahNoteDraft }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.success) throw new Error(json.message || "Gagal menyimpan catatan jamaah");
+      const updatedJamaah = { ...jamaahForNote, catatanOperasional: json.data.catatanOperasional };
+      setAllJamaah((current) => current.map((jamaah) => jamaah.id === updatedJamaah.id ? updatedJamaah : jamaah));
+      upsertStoreJamaah([updatedJamaah]);
+      broadcastMutation("jamaah", "UPDATE");
+      setJamaahForNote(null);
+    } catch (error) {
+      setJamaahNoteError(error instanceof Error ? error.message : "Gagal menyimpan catatan jamaah");
+    } finally {
+      setSavingJamaahNote(false);
+    }
+  };
 
   // Auto-select active package when opening Manifest Pembayaran without specific paketId
   useEffect(() => {
@@ -2131,11 +2160,11 @@ function ManifestPageContent() {
                   <div className="flex items-center gap-3 bg-stone-800/80 border border-stone-700/60 rounded-xl p-3 shrink-0">
                     <div className="text-center px-3 border-r border-stone-700">
                       <p className="text-[10px] text-stone-400 font-semibold uppercase">Total Pax</p>
-                      <p className="text-xl font-bold text-white">{activePackageJamaah.length}</p>
+                      <p className="text-xl font-bold text-white">{error ? "—" : activePackageJamaah.length}</p>
                     </div>
                     <div className="text-center px-3 border-r border-stone-700">
                       <p className="text-[10px] text-stone-400 font-semibold uppercase">Rombongan</p>
-                      <p className="text-xl font-bold text-amber-400">{groupedJamaahList.length}</p>
+                      <p className="text-xl font-bold text-amber-400">{error ? "—" : groupedJamaahList.length}</p>
                     </div>
                     <div className="text-center px-3">
                       <p className="text-[10px] text-stone-400 font-semibold uppercase">Kuota Seat</p>
@@ -2852,6 +2881,20 @@ function ManifestPageContent() {
                                         <ArrowRightLeft className="h-3 w-3" />
                                       </Button>
                                     )}
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className={`relative h-6 w-6 p-0 border-stone-200/60 dark:border-stone-800/60 ${j.catatanOperasional?.trim() ? "text-amber-700 dark:text-amber-300" : "text-stone-500"}`}
+                                      title={j.catatanOperasional?.trim() ? "Lihat / edit catatan jamaah" : "Tambah catatan jamaah"}
+                                      onClick={() => {
+                                        setJamaahForNote(j);
+                                        setJamaahNoteDraft(j.catatanOperasional || "");
+                                        setJamaahNoteError(null);
+                                      }}
+                                    >
+                                      <MessageSquareText className="h-3 w-3" />
+                                      {j.catatanOperasional?.trim() && <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500 ring-1 ring-white dark:ring-stone-900" />}
+                                    </Button>
                                     <Button
                                       variant="outline"
                                       size="sm"
@@ -3967,6 +4010,39 @@ function ManifestPageContent() {
               onClick={handleMoveGroup}
             >
               {isMoving ? "Memindahkan..." : "Pindahkan Rombongan"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      <Modal
+        open={!!jamaahForNote}
+        onClose={() => {
+          if (!savingJamaahNote) setJamaahForNote(null);
+        }}
+        title={jamaahForNote ? `Catatan Jamaah — ${jamaahForNote.namaLengkap}` : "Catatan Jamaah"}
+        description="Catatan operasional ini tampil pada rekap catatan paket keberangkatan."
+        size="lg"
+      >
+        <div className="space-y-3 pt-1">
+          <textarea
+            value={jamaahNoteDraft}
+            onChange={(event) => setJamaahNoteDraft(event.target.value)}
+            maxLength={5000}
+            rows={7}
+            placeholder="Tulis catatan operasional untuk jamaah ini..."
+            className="w-full resize-y rounded-lg border border-stone-300 bg-background p-3 text-sm text-foreground outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 dark:border-stone-700"
+          />
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>Kosongkan catatan lalu simpan untuk menghapus catatan.</span>
+            <span>{jamaahNoteDraft.length}/5000</span>
+          </div>
+          {jamaahNoteError && <p className="text-xs font-medium text-red-600">{jamaahNoteError}</p>}
+          <div className="flex justify-end gap-2 border-t border-border pt-3">
+            <Button variant="outline" disabled={savingJamaahNote} onClick={() => setJamaahForNote(null)}>
+              Batal
+            </Button>
+            <Button disabled={savingJamaahNote || !jamaahForNote} onClick={handleSaveJamaahNote}>
+              {savingJamaahNote ? "Menyimpan..." : "Simpan Catatan"}
             </Button>
           </div>
         </div>

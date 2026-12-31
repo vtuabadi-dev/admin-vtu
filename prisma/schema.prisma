@@ -470,6 +470,7 @@ model Jamaah {
   statusPerlengkapan String       @default("BELUM_AMBIL") // "TANPA" | "BELUM_AMBIL" | "SEBAGIAN" | "SUDAH_AMBIL"
   tanggalAmbilPerlengkapan DateTime?
   catatanPerlengkapan String?
+  catatanOperasional   String?      @db.Text
   isKeretaCepat      Boolean?
   isCityTourThoif    Boolean?
   hotelMekkah        String
