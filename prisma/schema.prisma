@@ -488,11 +488,46 @@ model Jamaah {
   penghuniKamar     PenghuniKamar[]
   alokasiPembayaran AlokasiPembayaran[]
   detailPengambilan PengambilanPerlengkapanItem[]
+  catatanOperasionalList JamaahCatatan[]
 
   @@index([groupId])
   @@index([status])
   @@index([hotelMekkah, hotelMadinah])
   @@map("jamaah")
+}
+
+model JamaahCatatan {
+  id         String             @id @default(cuid())
+  jamaahId   String
+  tipe       TipeCatatanJamaah
+  templateId String?
+  isi        String             @db.Text
+  petugas    String?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  jamaah   Jamaah              @relation(fields: [jamaahId], references: [id], onDelete: Cascade)
+  template MasterCatatanInstan? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([jamaahId, createdAt])
+  @@index([templateId])
+  @@map("jamaah_catatan")
+}
+
+model MasterCatatanInstan {
+  id        String          @id @default(cuid())
+  label     String
+  teks      String          @db.Text
+  kategori  String?
+  isActive  Boolean         @default(true)
+  urutan    Int             @default(0)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  catatan JamaahCatatan[]
+
+  @@index([isActive, urutan])
+  @@map("master_catatan_instan")
 }
 
 // ============================================================
@@ -1543,6 +1578,11 @@ enum HasilKunjunganTamu {
 enum StatusKunjunganTamu {
   SEDANG_BERKUNJUNG
   SELESAI
+}
+
+enum TipeCatatanJamaah {
+  INSTAN
+  CUSTOM
 }
 
 model BukuTamu {

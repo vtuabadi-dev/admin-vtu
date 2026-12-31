@@ -43,6 +43,27 @@ import { ManifestPembayaranTable } from "./components/ManifestPembayaranTable";
 import { useRealtimeListener } from "@/shared/providers/RealtimeProvider";
 import { broadcastMutation } from "@/shared/lib/realtime-bus";
 
+type JamaahNoteRecord = {
+  id: string;
+  jamaahId: string;
+  tipe: "INSTAN" | "CUSTOM";
+  templateId: string | null;
+  isi: string;
+  petugas: string | null;
+  createdAt: string;
+  updatedAt: string;
+  legacy?: boolean;
+};
+
+type InstantNoteTemplate = {
+  id: string;
+  label: string;
+  teks: string;
+  kategori: string | null;
+  isActive: boolean;
+  urutan: number;
+};
+
 // ── Helper Utilities ─────────────────────────────────────────
 
 function isPromoVariant(k: any): boolean {
@@ -867,6 +888,17 @@ function ManifestPageContent() {
   const [jamaahNoteDraft, setJamaahNoteDraft] = useState("");
   const [savingJamaahNote, setSavingJamaahNote] = useState(false);
   const [jamaahNoteError, setJamaahNoteError] = useState<string | null>(null);
+  const [jamaahNotes, setJamaahNotes] = useState<JamaahNoteRecord[]>([]);
+  const [loadingJamaahNotes, setLoadingJamaahNotes] = useState(false);
+  const [editingJamaahNoteId, setEditingJamaahNoteId] = useState<string | null>(null);
+  const [jamaahNoteMode, setJamaahNoteMode] = useState<"INSTAN" | "CUSTOM">("INSTAN");
+  const [instantNoteTemplates, setInstantNoteTemplates] = useState<InstantNoteTemplate[]>([]);
+  const [selectedInstantTemplateId, setSelectedInstantTemplateId] = useState("");
+  const [managingInstantTemplates, setManagingInstantTemplates] = useState(false);
+  const [instantTemplateDraft, setInstantTemplateDraft] = useState({ label: "", teks: "", kategori: "" });
+  const [editingInstantTemplateId, setEditingInstantTemplateId] = useState<string | null>(null);
+  const [savingInstantTemplate, setSavingInstantTemplate] = useState(false);
+  const jamaahNotesRequestRef = useRef(0);
   const [selectedKeberangkatan, setSelectedKeberangkatan] = useState<string>(urlPaketId);
   const [selectedMonthTab, setSelectedMonthTab] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -938,27 +970,157 @@ function ManifestPageContent() {
 
   const [hasAutoSelected, setHasAutoSelected] = useState(false);
 
+  const fetchJamaahNotes = async (jamaahId: string): Promise<JamaahNoteRecord[]> => {
+    const response = await fetch(`/api/manifests/catatan-jamaah?jamaahId=${encodeURIComponent(jamaahId)}`, { cache: "no-store" });
+    const json = await response.json();
+    if (!response.ok || !json.success) throw new Error(json.message || "Gagal memuat catatan jamaah");
+    return json.data || [];
+  };
+
+  const fetchInstantTemplates = async (includeInactive = false): Promise<InstantNoteTemplate[]> => {
+    const query = includeInactive ? "?includeInactive=1" : "";
+    const response = await fetch(`/api/manifests/master-catatan-instan${query}`, { cache: "no-store" });
+    const json = await response.json();
+    if (!response.ok || !json.success) throw new Error(json.message || "Gagal memuat preset catatan");
+    return json.data || [];
+  };
+
+  const openJamaahNoteModal = async (jamaah: Jamaah) => {
+    const requestId = ++jamaahNotesRequestRef.current;
+    setJamaahForNote(jamaah);
+    setJamaahNotes([]);
+    setJamaahNoteDraft("");
+    setEditingJamaahNoteId(null);
+    setJamaahNoteMode("INSTAN");
+    setJamaahNoteError(null);
+    setLoadingJamaahNotes(true);
+    try {
+      const [notes, templates] = await Promise.all([fetchJamaahNotes(jamaah.id), fetchInstantTemplates()]);
+      if (requestId !== jamaahNotesRequestRef.current) return;
+      setJamaahNotes(notes);
+      setInstantNoteTemplates(templates);
+      setSelectedInstantTemplateId(templates[0]?.id || "");
+    } catch (error) {
+      if (requestId === jamaahNotesRequestRef.current) setJamaahNoteError(error instanceof Error ? error.message : "Gagal memuat catatan jamaah");
+    } finally {
+      if (requestId === jamaahNotesRequestRef.current) setLoadingJamaahNotes(false);
+    }
+  };
+
+  const refreshJamaahNotes = async (jamaah: Jamaah) => {
+    const notes = await fetchJamaahNotes(jamaah.id);
+    setJamaahNotes(notes);
+    const updatedJamaah = { ...jamaah, catatanOperasional: notes[0]?.isi || null };
+    setJamaahForNote(updatedJamaah);
+    setAllJamaah((current) => current.map((row) => row.id === updatedJamaah.id ? updatedJamaah : row));
+    upsertStoreJamaah([updatedJamaah]);
+    broadcastMutation("jamaah", "UPDATE");
+  };
+
   const handleSaveJamaahNote = async () => {
     if (!jamaahForNote) return;
     setSavingJamaahNote(true);
     setJamaahNoteError(null);
     try {
+      const editingNote = !!editingJamaahNoteId;
       const response = await fetch("/api/manifests/catatan-jamaah", {
-        method: "PATCH",
+        method: editingNote ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jamaahId: jamaahForNote.id, catatan: jamaahNoteDraft }),
+        body: JSON.stringify(editingNote
+          ? { catatanId: editingJamaahNoteId, isi: jamaahNoteDraft }
+          : { jamaahId: jamaahForNote.id, tipe: jamaahNoteMode, templateId: jamaahNoteMode === "INSTAN" ? selectedInstantTemplateId : null, isi: jamaahNoteDraft }),
       });
       const json = await response.json();
       if (!response.ok || !json.success) throw new Error(json.message || "Gagal menyimpan catatan jamaah");
-      const updatedJamaah = { ...jamaahForNote, catatanOperasional: json.data.catatanOperasional };
-      setAllJamaah((current) => current.map((jamaah) => jamaah.id === updatedJamaah.id ? updatedJamaah : jamaah));
-      upsertStoreJamaah([updatedJamaah]);
-      broadcastMutation("jamaah", "UPDATE");
-      setJamaahForNote(null);
+      await refreshJamaahNotes(jamaahForNote);
+      setJamaahNoteDraft("");
+      setEditingJamaahNoteId(null);
     } catch (error) {
       setJamaahNoteError(error instanceof Error ? error.message : "Gagal menyimpan catatan jamaah");
     } finally {
       setSavingJamaahNote(false);
+    }
+  };
+
+  const handleDeleteJamaahNote = async (note: JamaahNoteRecord) => {
+    if (!jamaahForNote) return;
+    setSavingJamaahNote(true);
+    setJamaahNoteError(null);
+    try {
+      const response = await fetch(`/api/manifests/catatan-jamaah?catatanId=${encodeURIComponent(note.id)}`, { method: "DELETE" });
+      const json = await response.json();
+      if (!response.ok || !json.success) throw new Error(json.message || "Gagal menghapus catatan jamaah");
+      await refreshJamaahNotes(jamaahForNote);
+      if (editingJamaahNoteId === note.id) {
+        setEditingJamaahNoteId(null);
+        setJamaahNoteDraft("");
+      }
+    } catch (error) {
+      setJamaahNoteError(error instanceof Error ? error.message : "Gagal menghapus catatan jamaah");
+    } finally {
+      setSavingJamaahNote(false);
+    }
+  };
+
+  const openInstantTemplateManager = async () => {
+    setManagingInstantTemplates(true);
+    setJamaahNoteError(null);
+    try {
+      setInstantNoteTemplates(await fetchInstantTemplates(true));
+    } catch (error) {
+      setJamaahNoteError(error instanceof Error ? error.message : "Gagal memuat konfigurasi preset");
+    }
+  };
+
+  const saveInstantTemplate = async () => {
+    setSavingInstantTemplate(true);
+    setJamaahNoteError(null);
+    try {
+      const response = await fetch("/api/manifests/master-catatan-instan", {
+        method: editingInstantTemplateId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingInstantTemplateId
+          ? { id: editingInstantTemplateId, ...instantTemplateDraft }
+          : instantTemplateDraft),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.success) throw new Error(json.message || "Gagal menyimpan preset");
+      const templates = await fetchInstantTemplates(true);
+      setInstantNoteTemplates(templates);
+      setSelectedInstantTemplateId(json.data.id);
+      setInstantTemplateDraft({ label: "", teks: "", kategori: "" });
+      setEditingInstantTemplateId(null);
+    } catch (error) {
+      setJamaahNoteError(error instanceof Error ? error.message : "Gagal menyimpan preset");
+    } finally {
+      setSavingInstantTemplate(false);
+    }
+  };
+
+  const updateInstantTemplate = async (template: InstantNoteTemplate, changes: Partial<InstantNoteTemplate>) => {
+    try {
+      const response = await fetch("/api/manifests/master-catatan-instan", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: template.id, ...changes }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.success) throw new Error(json.message || "Gagal memperbarui preset");
+      setInstantNoteTemplates(await fetchInstantTemplates(true));
+    } catch (error) {
+      setJamaahNoteError(error instanceof Error ? error.message : "Gagal memperbarui preset");
+    }
+  };
+
+  const deleteInstantTemplate = async (template: InstantNoteTemplate) => {
+    if (!window.confirm(`Hapus preset “${template.label}”? Catatan yang sudah tersimpan tetap dipertahankan.`)) return;
+    try {
+      const response = await fetch(`/api/manifests/master-catatan-instan?id=${encodeURIComponent(template.id)}`, { method: "DELETE" });
+      const json = await response.json();
+      if (!response.ok || !json.success) throw new Error(json.message || "Gagal menghapus preset");
+      setInstantNoteTemplates(await fetchInstantTemplates(true));
+      if (selectedInstantTemplateId === template.id) setSelectedInstantTemplateId("");
+    } catch (error) {
+      setJamaahNoteError(error instanceof Error ? error.message : "Gagal menghapus preset");
     }
   };
 
@@ -2886,11 +3048,7 @@ function ManifestPageContent() {
                                       size="sm"
                                       className={`relative h-6 w-6 p-0 border-stone-200/60 dark:border-stone-800/60 ${j.catatanOperasional?.trim() ? "text-amber-700 dark:text-amber-300" : "text-stone-500"}`}
                                       title={j.catatanOperasional?.trim() ? "Lihat / edit catatan jamaah" : "Tambah catatan jamaah"}
-                                      onClick={() => {
-                                        setJamaahForNote(j);
-                                        setJamaahNoteDraft(j.catatanOperasional || "");
-                                        setJamaahNoteError(null);
-                                      }}
+                                      onClick={() => void openJamaahNoteModal(j)}
                                     >
                                       <MessageSquareText className="h-3 w-3" />
                                       {j.catatanOperasional?.trim() && <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500 ring-1 ring-white dark:ring-stone-900" />}
@@ -4017,34 +4175,126 @@ function ManifestPageContent() {
       <Modal
         open={!!jamaahForNote}
         onClose={() => {
-          if (!savingJamaahNote) setJamaahForNote(null);
+          if (!savingJamaahNote) {
+            jamaahNotesRequestRef.current += 1;
+            setJamaahForNote(null);
+            setManagingInstantTemplates(false);
+            setEditingJamaahNoteId(null);
+          }
         }}
         title={jamaahForNote ? `Catatan Jamaah — ${jamaahForNote.namaLengkap}` : "Catatan Jamaah"}
-        description="Catatan operasional ini tampil pada rekap catatan paket keberangkatan."
+        description="Simpan beberapa catatan operasional. Catatan ini tampil pada rekap paket keberangkatan."
         size="lg"
       >
-        <div className="space-y-3 pt-1">
-          <textarea
-            value={jamaahNoteDraft}
-            onChange={(event) => setJamaahNoteDraft(event.target.value)}
-            maxLength={5000}
-            rows={7}
-            placeholder="Tulis catatan operasional untuk jamaah ini..."
-            className="w-full resize-y rounded-lg border border-stone-300 bg-background p-3 text-sm text-foreground outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 dark:border-stone-700"
-          />
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>Kosongkan catatan lalu simpan untuk menghapus catatan.</span>
-            <span>{jamaahNoteDraft.length}/5000</span>
-          </div>
+        <div className="max-h-[72vh] space-y-4 overflow-y-auto pr-1">
+          {loadingJamaahNotes ? (
+            <div className="py-6 text-center text-sm text-muted-foreground">Memuat daftar catatan...</div>
+          ) : jamaahNotes.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">Belum ada catatan tersimpan untuk jamaah ini.</div>
+          ) : (
+            <div className="space-y-2">
+              {jamaahNotes.map((note) => (
+                <article key={note.id} className="rounded-lg border border-border bg-card p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${note.tipe === "INSTAN" ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200" : "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}`}>
+                        {note.tipe === "INSTAN" ? "INSTAN" : "CUSTOM"}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">{new Date(note.createdAt).toLocaleString("id-ID")}</span>
+                    </div>
+                    <div className="flex gap-1">
+                      <Button size="sm" variant="outline" className="h-7 px-2 text-[10px]" disabled={savingJamaahNote} onClick={() => {
+                        setEditingJamaahNoteId(note.id);
+                        setJamaahNoteMode(note.tipe);
+                        setJamaahNoteDraft(note.isi);
+                        setJamaahNoteError(null);
+                      }}>Edit</Button>
+                      <Button size="sm" variant="outline" className="h-7 px-2 text-[10px] text-red-600" disabled={savingJamaahNote} onClick={() => void handleDeleteJamaahNote(note)}>Hapus</Button>
+                    </div>
+                  </div>
+                  {note.petugas && <p className="mt-1 text-[10px] text-muted-foreground">Oleh: {note.petugas}</p>}
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">{note.isi}</p>
+                </article>
+              ))}
+            </div>
+          )}
+
+          <section className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold">{editingJamaahNoteId ? "Edit Catatan" : "Tambah Catatan"}</h3>
+              <Button size="sm" variant="outline" className="h-7 px-2 text-[10px]" disabled={savingJamaahNote} onClick={() => void openInstantTemplateManager()}>
+                Kelola / Tambah Preset
+              </Button>
+            </div>
+            {!editingJamaahNoteId && (
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="button" size="sm" variant={jamaahNoteMode === "INSTAN" ? "default" : "outline"} onClick={() => { setJamaahNoteMode("INSTAN"); setJamaahNoteDraft(""); }}>Instan</Button>
+                <Button type="button" size="sm" variant={jamaahNoteMode === "CUSTOM" ? "default" : "outline"} onClick={() => { setJamaahNoteMode("CUSTOM"); setJamaahNoteDraft(""); }}>Custom</Button>
+              </div>
+            )}
+            {editingJamaahNoteId ? (
+              <textarea value={jamaahNoteDraft} onChange={(event) => setJamaahNoteDraft(event.target.value)} maxLength={5000} rows={4} className="w-full resize-y rounded-lg border border-stone-300 bg-background p-3 text-sm text-foreground dark:border-stone-700" />
+            ) : jamaahNoteMode === "INSTAN" ? (
+              <div className="space-y-2">
+                <label className="block text-[10px] font-semibold text-muted-foreground">Pilih preset catatan</label>
+                <select value={selectedInstantTemplateId} onChange={(event) => setSelectedInstantTemplateId(event.target.value)} className="h-9 w-full rounded-md border border-border bg-background px-2 text-xs">
+                  <option value="">Pilih preset...</option>
+                  {instantNoteTemplates.filter((template) => template.isActive).map((template) => <option key={template.id} value={template.id}>{template.kategori ? `${template.kategori} — ` : ""}{template.label}</option>)}
+                </select>
+                {instantNoteTemplates.find((template) => template.id === selectedInstantTemplateId)?.teks && (
+                  <p className="whitespace-pre-wrap rounded-md bg-background p-2 text-xs text-muted-foreground">{instantNoteTemplates.find((template) => template.id === selectedInstantTemplateId)?.teks}</p>
+                )}
+                {instantNoteTemplates.filter((template) => template.isActive).length === 0 && <p className="text-[10px] text-muted-foreground">Belum ada preset aktif. Tambahkan preset melalui tombol kelola.</p>}
+              </div>
+            ) : (
+              <textarea value={jamaahNoteDraft} onChange={(event) => setJamaahNoteDraft(event.target.value)} maxLength={5000} rows={4} placeholder="Tulis catatan custom..." className="w-full resize-y rounded-lg border border-stone-300 bg-background p-3 text-sm text-foreground dark:border-stone-700" />
+            )}
+            <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <span>{editingJamaahNoteId ? "Perubahan akan memperbarui catatan yang dipilih." : jamaahNoteMode === "INSTAN" ? "Isi catatan mengikuti teks preset yang dipilih." : "Catatan custom ditulis manual."}</span>
+              <span>{jamaahNoteDraft.length}/5000</span>
+            </div>
+            {editingJamaahNoteId && <Button size="sm" variant="outline" disabled={savingJamaahNote} onClick={() => { setEditingJamaahNoteId(null); setJamaahNoteDraft(""); }}>Batal Edit</Button>}
+            <div className="flex justify-end border-t border-border pt-2">
+              <Button size="sm" disabled={savingJamaahNote || loadingJamaahNotes || (!editingJamaahNoteId && jamaahNoteMode === "INSTAN" && !selectedInstantTemplateId) || (!editingJamaahNoteId && jamaahNoteMode === "CUSTOM" && !jamaahNoteDraft.trim()) || (!!editingJamaahNoteId && !jamaahNoteDraft.trim())} onClick={() => void handleSaveJamaahNote()}>
+                {savingJamaahNote ? "Menyimpan..." : editingJamaahNoteId ? "Simpan Perubahan" : "Tambah Catatan"}
+              </Button>
+            </div>
+          </section>
+
+          {managingInstantTemplates && (
+            <section className="space-y-3 rounded-lg border border-amber-300 bg-amber-50/50 p-3 dark:border-amber-900 dark:bg-amber-950/20">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold">Konfigurasi Preset Instan</h3>
+                <Button variant="outline" size="sm" className="h-7 px-2 text-[10px]" onClick={() => { setManagingInstantTemplates(false); setEditingInstantTemplateId(null); setInstantTemplateDraft({ label: "", teks: "", kategori: "" }); }}>Tutup</Button>
+              </div>
+              <div className="space-y-2">
+                {instantNoteTemplates.map((template) => (
+                  <div key={template.id} className="rounded-md border border-border bg-background p-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div><p className="text-xs font-semibold">{template.label}</p><p className="text-[10px] text-muted-foreground">{template.kategori || "Tanpa kategori"} · {template.isActive ? "Aktif" : "Nonaktif"}</p></div>
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="outline" className="h-6 px-2 text-[10px]" onClick={() => { setEditingInstantTemplateId(template.id); setInstantTemplateDraft({ label: template.label, teks: template.teks, kategori: template.kategori || "" }); }}>Edit</Button>
+                        <Button size="sm" variant="outline" className="h-6 px-2 text-[10px]" onClick={() => void updateInstantTemplate(template, { isActive: !template.isActive })}>{template.isActive ? "Nonaktifkan" : "Aktifkan"}</Button>
+                        <Button size="sm" variant="outline" className="h-6 px-2 text-[10px] text-red-600" onClick={() => void deleteInstantTemplate(template)}>Hapus</Button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {instantNoteTemplates.length === 0 && <p className="text-[10px] text-muted-foreground">Belum ada preset.</p>}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input value={instantTemplateDraft.label} onChange={(event) => setInstantTemplateDraft((current) => ({ ...current, label: event.target.value }))} placeholder="Label preset" />
+                <Input value={instantTemplateDraft.kategori} onChange={(event) => setInstantTemplateDraft((current) => ({ ...current, kategori: event.target.value }))} placeholder="Kategori (opsional)" />
+                <textarea value={instantTemplateDraft.teks} onChange={(event) => setInstantTemplateDraft((current) => ({ ...current, teks: event.target.value }))} rows={3} placeholder="Teks preset" className="w-full rounded-md border border-border bg-background p-2 text-xs sm:col-span-2" />
+              </div>
+              <div className="flex justify-end gap-2">
+                {editingInstantTemplateId && <Button size="sm" variant="outline" onClick={() => { setEditingInstantTemplateId(null); setInstantTemplateDraft({ label: "", teks: "", kategori: "" }); }}>Batal Edit</Button>}
+                <Button size="sm" disabled={savingInstantTemplate || !instantTemplateDraft.label.trim() || !instantTemplateDraft.teks.trim()} onClick={() => void saveInstantTemplate()}>{savingInstantTemplate ? "Menyimpan..." : editingInstantTemplateId ? "Simpan Preset" : "Tambah Preset"}</Button>
+              </div>
+            </section>
+          )}
+
           {jamaahNoteError && <p className="text-xs font-medium text-red-600">{jamaahNoteError}</p>}
-          <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <Button variant="outline" disabled={savingJamaahNote} onClick={() => setJamaahForNote(null)}>
-              Batal
-            </Button>
-            <Button disabled={savingJamaahNote || !jamaahForNote} onClick={handleSaveJamaahNote}>
-              {savingJamaahNote ? "Menyimpan..." : "Simpan Catatan"}
-            </Button>
-          </div>
         </div>
       </Modal>
     </div>

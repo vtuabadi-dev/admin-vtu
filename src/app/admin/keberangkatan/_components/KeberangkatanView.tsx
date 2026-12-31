@@ -39,9 +39,15 @@ interface PackageJamaahNote {
   registrationId: string;
   nomorPeserta: string;
   namaLengkap: string;
-  catatan: string;
   groupName: string;
   groupCode: string;
+  catatanList: Array<{
+    id: string;
+    tipe: "INSTAN" | "CUSTOM";
+    isi: string;
+    petugas: string | null;
+    createdAt: string;
+  }>;
 }
 
 export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip" }) {
@@ -1465,10 +1471,21 @@ export function KeberangkatanView({ mode = "aktif" }: { mode?: "aktif" | "arsip"
             packageNotes.map((note) => (
               <article key={note.id} className="rounded-lg border border-border bg-card p-3">
                 <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                  <div className="font-semibold text-foreground">{note.namaLengkap}</div>
+                  <button type="button" className="text-left font-semibold text-foreground hover:text-primary hover:underline" onClick={() => router.push(`/admin/manifest?paketId=${notesPackage?.id || ""}`)}>{note.namaLengkap}</button>
                   <div className="font-mono text-[10px] text-muted-foreground">{note.registrationId || note.nomorPeserta}</div>
                 </div>
-                <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{note.catatan}</p>
+                <div className="mt-2 space-y-2">
+                  {note.catatanList.map((catatan) => (
+                    <div key={catatan.id} className="rounded-md bg-muted/40 p-2">
+                      <div className="mb-1 flex flex-wrap items-center gap-2">
+                        <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${catatan.tipe === "INSTAN" ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200" : "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200"}`}>{catatan.tipe}</span>
+                        <span className="text-[9px] text-muted-foreground">{new Date(catatan.createdAt).toLocaleString("id-ID")}</span>
+                      </div>
+                      <p className="whitespace-pre-wrap text-sm text-foreground">{catatan.isi}</p>
+                      {catatan.petugas && <p className="mt-1 text-[10px] text-muted-foreground">Oleh: {catatan.petugas}</p>}
+                    </div>
+                  ))}
+                </div>
                 <p className="mt-2 text-[10px] text-muted-foreground">{note.groupName} · {note.groupCode}</p>
               </article>
             ))
