@@ -52,6 +52,23 @@ interface BukuTamuItem {
   createdAt: string;
 }
 
+type WhatsAppChannel = "web" | "desktop";
+
+function normalizeWhatsAppNumber(rawPhone?: string | null): string | null {
+  const raw = (rawPhone || "").trim();
+  if (!raw || !/^[+\d\s().-]+$/.test(raw)) return null;
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  else if (digits.startsWith("0")) digits = `62${digits.slice(1)}`;
+  else if (digits.startsWith("8")) digits = `62${digits}`;
+  return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
+}
+
+function buildWhatsAppChannelUrl(channel: WhatsAppChannel, phone: string, message: string): string {
+  const base = channel === "web" ? "https://web.whatsapp.com/send" : "whatsapp://send";
+  return `${base}?phone=${phone}&text=${encodeURIComponent(message)}`;
+}
+
 const DAFTAR_BULAN_PILIHAN = [
   "Oktober 2026",
   "November 2026",
@@ -123,6 +140,16 @@ export default function BukuTamuPage() {
 
   // Copy link toast state
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [waMenuOpenId, setWaMenuOpenId] = useState<string | null>(null);
+  const [waActionNotice, setWaActionNotice] = useState<string | null>(null);
+  const [lastWaChannel, setLastWaChannel] = useState<WhatsAppChannel>(() => {
+    if (typeof window === "undefined") return "web";
+    try {
+      return window.localStorage.getItem("vtu_buku_tamu_wa_channel") === "desktop" ? "desktop" : "web";
+    } catch {
+      return "web";
+    }
+  });
 
   // Modal Bagikan Link Buku Tamu
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -283,13 +310,9 @@ export default function BukuTamuPage() {
   };
 
   // Helper WA message generation
-  const generateRegistrationWaUrl = (tamu: BukuTamuItem) => {
+  const generateRegistrationWaMessage = (tamu: BukuTamuItem) => {
     const origin = getPublicBaseUrl();
     const regUrl = `${origin}/pendaftaran`;
-    const cleanPhone = tamu.nomorWa.replace(/[^0-9]/g, "");
-    let formattedPhone = cleanPhone;
-    if (formattedPhone.startsWith("0")) formattedPhone = "62" + formattedPhone.slice(1);
-    else if (formattedPhone.startsWith("8")) formattedPhone = "62" + formattedPhone;
 
     const pesan = `*Bismillah, Assalamu'alaikum Warahmatullahi Wabarakatuh.*
 
@@ -307,7 +330,38 @@ Bila memerlukan bantuan pengisian berkas atau konsultasi jadwal paket, kami siap
 Wassalamu'alaikum Warahmatullahi Wabarakatuh.
 *VTU ABADI Travel — Melayani Sepenuh Hati*`;
 
-    return getWhatsAppUrl(formattedPhone, pesan);
+    return pesan;
+  };
+
+  const handleOpenRegistrationWhatsApp = (tamu: BukuTamuItem, channel: WhatsAppChannel) => {
+    const phone = normalizeWhatsAppNumber(tamu.nomorWa);
+    if (!phone) {
+      setWaActionNotice("Nomor WhatsApp tamu kosong atau tidak valid. Perbarui nomor tamu terlebih dahulu.");
+      setWaMenuOpenId(null);
+      window.setTimeout(() => setWaActionNotice(null), 5000);
+      return;
+    }
+
+    const url = buildWhatsAppChannelUrl(channel, phone, generateRegistrationWaMessage(tamu));
+    try {
+      const popup = window.open(url, "_blank");
+      if (!popup) {
+        setWaActionNotice("Jendela WhatsApp diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.");
+      } else {
+        popup.opener = null;
+        setLastWaChannel(channel);
+        try {
+          window.localStorage.setItem("vtu_buku_tamu_wa_channel", channel);
+        } catch {
+          // The channel still opens when browser storage is unavailable.
+        }
+        setWaActionNotice(channel === "web" ? "Membuka WhatsApp Web dengan pesan siap dikirim." : "Meminta browser membuka WhatsApp Desktop.");
+      }
+    } catch {
+      setWaActionNotice("WhatsApp tidak dapat dibuka. Periksa izin pop-up atau aplikasi WhatsApp Desktop.");
+    }
+    setWaMenuOpenId(null);
+    window.setTimeout(() => setWaActionNotice(null), 5000);
   };
 
   // Helper Public Guestbook Link & WA
@@ -440,6 +494,12 @@ Wassalamu'alaikum Warahmatullahi Wabarakatuh.
           </Button>
         </div>
       </div>
+
+      {waActionNotice && (
+        <div role="status" aria-live="polite" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+          {waActionNotice}
+        </div>
+      )}
 
       {/* STATS CARDS */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -719,16 +779,29 @@ Wassalamu'alaikum Warahmatullahi Wabarakatuh.
                         {/* Aksi Link Pendaftaran (Pojok Kanan) */}
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
-                            <a
-                              href={generateRegistrationWaUrl(tamu)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all"
-                              title="Kirim Link Pendaftaran via WhatsApp"
-                            >
-                              <Send className="w-3 h-3" />
-                              <span>Kirim Link WA</span>
-                            </a>
+                            <div className="relative">
+                              <button
+                                type="button"
+                                onClick={() => setWaMenuOpenId((current) => current === tamu.id ? null : tamu.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-all"
+                                title="Pilih kanal untuk mengirim link pendaftaran via WhatsApp"
+                                aria-haspopup="menu"
+                                aria-expanded={waMenuOpenId === tamu.id}
+                              >
+                                <Send className="w-3 h-3" />
+                                <span>Kirim Link WA</span>
+                              </button>
+                              {waMenuOpenId === tamu.id && (
+                                <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-44 rounded-lg border border-border bg-card p-1.5 text-left shadow-xl">
+                                  <button type="button" role="menuitem" onClick={() => handleOpenRegistrationWhatsApp(tamu, "web")} className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-xs font-semibold hover:bg-muted">
+                                    <span>WA Web</span>{lastWaChannel === "web" && <span className="text-[9px] text-muted-foreground">Terakhir</span>}
+                                  </button>
+                                  <button type="button" role="menuitem" onClick={() => handleOpenRegistrationWhatsApp(tamu, "desktop")} className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-xs font-semibold hover:bg-muted">
+                                    <span>WA Desktop</span>{lastWaChannel === "desktop" && <span className="text-[9px] text-muted-foreground">Terakhir</span>}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
 
                             <Button
                               variant="outline"
